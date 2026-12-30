@@ -1216,7 +1216,10 @@ class DoorbellOrchestrator:
             )
 
         barge_in = FullDuplexBargeInController(
+            onset_confirm_ms=self.settings.barge_in_onset_confirm_ms,
             end_silence_ms=self.settings.end_silence_ms,
+            barge_in_min_rms=self.settings.barge_in_min_rms,
+            render_echo_rms_ratio=self.settings.barge_in_render_echo_rms_ratio,
             silero_vad=self._silero_vad,
             silero_vad_threshold=self.settings.silero_vad_threshold,
             half_duplex_mode=zone.half_duplex_mode,

@@ -139,6 +139,15 @@ class Settings(BaseSettings):
         default=0.45, ge=0.05, le=0.95, validation_alias="SILERO_VAD_THRESHOLD"
     )
     end_silence_ms: int = Field(default=470, ge=120, le=2500, validation_alias="END_SILENCE_MS")
+    barge_in_min_rms: int = Field(
+        default=900, ge=100, le=10000, validation_alias="BARGE_IN_MIN_RMS"
+    )
+    barge_in_onset_confirm_ms: int = Field(
+        default=180, ge=40, le=1000, validation_alias="BARGE_IN_ONSET_CONFIRM_MS"
+    )
+    barge_in_render_echo_rms_ratio: float = Field(
+        default=0.22, ge=0.0, le=2.0, validation_alias="BARGE_IN_RENDER_ECHO_RMS_RATIO"
+    )
     # Opt-in speculative EOU peek (fail-closed / OFF by default)
     speculative_eou_enabled: bool = Field(default=False, validation_alias="SPECULATIVE_EOU_ENABLED")
     speculative_eou_pause_ms: int = Field(
