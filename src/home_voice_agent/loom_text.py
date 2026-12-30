@@ -32,6 +32,7 @@ _PYTHONIC_TOOL_CALL_RE = re.compile(
     r"(?:`{0,3}\s*)?\b(notify_occupants|end_session|stay_silent)\s*\((.*?)\)(?:\s*`{0,3})?",
     re.DOTALL,
 )
+_BARE_TOOL_NAME_RE = re.compile(r"\b(?:stay_silent|end_session|notify_occupants)\b")
 _INLINE_TOOL_MARKERS = (
     "notify_occupants",
     "end_session",
@@ -94,6 +95,8 @@ def clean_stt_transcript(raw_text: str) -> str:
 def sanitize_tts_text(raw_text: str) -> str:
     stripped, _, _ = extract_inline_tool_calls(raw_text or "")
     cleaned = _strip_control_tokens(stripped)
+    # Never speak bare snake_case tool names if a model emits them without parens/braces.
+    cleaned = _BARE_TOOL_NAME_RE.sub(" ", cleaned)
     # Normalize typographic quotes/dashes and strip edge apostrophes (e.g. "stoppin'" -> "stoppin",
     # "'cause" -> "cause") plus stray non-speech symbols (*, _, ~, emojis) that strict G2P rejects.
     cleaned = (
@@ -555,12 +558,7 @@ def has_stay_silent_tool_call(tool_accum: dict[int, dict[str, str]]) -> bool:
 
 
 def has_inline_stay_silent_call(raw_text: str) -> bool:
-    """Return True if raw_text contains an inline stay_silent tool invocation."""
+    """Return True if raw_text contains an inline or bare stay_silent tool invocation."""
     if not raw_text or "stay_silent" not in raw_text:
         return False
-    return bool(
-        re.search(
-            r"\bstay_silent\s*[\{\(]|[\"'](?:name|tool|tool_name|function)[\"']\s*:\s*[\"']stay_silent[\"']",
-            raw_text,
-        )
-    )
+    return bool(re.search(r"\bstay_silent\b", raw_text))

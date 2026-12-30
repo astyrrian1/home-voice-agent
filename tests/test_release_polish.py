@@ -153,3 +153,15 @@ def test_voice_watch_token_file_and_missing_file_error(tmp_path: Path) -> None:
     missing = tmp_path / "missing.token"
     rc = voice_watch.main(["--token-file", str(missing), "--recent"])
     assert rc == 1
+
+
+def test_bare_tool_names_are_suppressed_and_stay_silent_detected() -> None:
+    from home_voice_agent.loom_text import has_inline_stay_silent_call, sanitize_tts_text
+
+    assert has_inline_stay_silent_call("stay_silent") is True
+    assert has_inline_stay_silent_call("`stay_silent`") is True
+    assert has_inline_stay_silent_call("stay_silent()") is True
+    assert sanitize_tts_text("stay_silent") == ""
+    assert sanitize_tts_text("`stay_silent`") == ""
+    assert sanitize_tts_text("Have a great day! end_session") == "Have a great day!"
+    assert sanitize_tts_text("notify_occupants") == ""
