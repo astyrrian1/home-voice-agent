@@ -1135,6 +1135,52 @@ def test_loom_tts_speed_and_inline_ipa_pronunciations() -> None:
     asyncio.run(_run())
 
 
+def test_loom_tts_instructions_forwarded_and_ipa_skipped_for_qwen3() -> None:
+    """Non-Kokoro models forward instructions and skip Kokoro inline [word](/ipa/) wrapping."""
+    captured_payloads: list[dict[str, Any]] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/v1/audio/speech"):
+            captured_payloads.append(json.loads(request.content.decode("utf-8")))
+            return httpx.Response(200, content=b"\x01\x00" * 480)
+        return httpx.Response(200, json={})
+
+    async def _run() -> None:
+        settings = Settings(
+            passive_mode=False,
+            loom_lock_path=LOCK_PATH,
+            loom_tts_url="http://127.0.0.1:13320",
+            loom_tts_model="Qwen/Qwen3-TTS-12Hz-0.6B",
+            loom_tts_voice="ryan",
+            loom_tts_speed=1.0,
+            loom_tts_instructions="Speak briskly and warmly.",
+            loom_tts_pronunciations={"Alder": "/ˈɔldɚ/"},
+        )
+        engine = LoomConversationEngine(
+            settings=settings,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(_handler),
+        )
+        chunks: list[bytes] = []
+        ok = await engine.stream_tts_clause(
+            "Welcome to Alder Street.",
+            generation_id=1,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda pcm, _g: chunks.append(pcm),
+        )
+        assert ok is True
+        assert len(captured_payloads) == 1
+        body = captured_payloads[0]
+        assert body["model"] == "Qwen/Qwen3-TTS-12Hz-0.6B"
+        assert body["voice"] == "ryan"
+        assert body["instructions"] == "Speak briskly and warmly."
+        assert "speed" not in body
+        assert body["input"] == "Welcome to Alder Street."
+        await engine.aclose()
+
+    asyncio.run(_run())
+
+
 def test_note_session_ended_arms_frigate_cooldown_without_blocking_button() -> None:
     """Ending a button-triggered session must arm the Frigate cooldown without blocking physical rings."""
     filt = DoorbellTriggerFilter(

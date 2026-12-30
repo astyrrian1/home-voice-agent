@@ -355,29 +355,33 @@ class LoomConversationEngine:
 
     def _prepare_tts_payload(self, cleaned: str) -> dict[str, Any]:
         tts_input = cleaned
-        for word, ipa in self.settings.loom_tts_pronunciations.items():
-            clean_word = word.strip()
-            clean_ipa = ipa.strip()
-            if not clean_word or not clean_ipa:
-                continue
-            if not (clean_ipa.startswith("/") and clean_ipa.endswith("/")):
-                clean_ipa = f"/{clean_ipa.strip('/')}/"
+        if "kokoro" in self._tts_model_name.lower():
+            for word, ipa in self.settings.loom_tts_pronunciations.items():
+                clean_word = word.strip()
+                clean_ipa = ipa.strip()
+                if not clean_word or not clean_ipa:
+                    continue
+                if not (clean_ipa.startswith("/") and clean_ipa.endswith("/")):
+                    clean_ipa = f"/{clean_ipa.strip('/')}/"
 
-            def _wrap_ipa(match: re.Match[str], target: str = clean_ipa) -> str:
-                return f"[{match.group(0)}]({target})"
+                def _wrap_ipa(match: re.Match[str], target: str = clean_ipa) -> str:
+                    return f"[{match.group(0)}]({target})"
 
-            tts_input = re.sub(
-                rf"(?<!\[)\b{re.escape(clean_word)}\b(?!\]\()",
-                _wrap_ipa,
-                tts_input,
-                flags=re.IGNORECASE,
-            )
+                tts_input = re.sub(
+                    rf"(?<!\[)\b{re.escape(clean_word)}\b(?!\]\()",
+                    _wrap_ipa,
+                    tts_input,
+                    flags=re.IGNORECASE,
+                )
         payload: dict[str, Any] = {
             "model": self._tts_model_name,
             "input": tts_input,
             "voice": self._tts_voice_name,
             "response_format": "pcm",
         }
+        instructions = self.settings.loom_tts_instructions.strip()
+        if instructions:
+            payload["instructions"] = instructions
         if abs(self.settings.loom_tts_speed - 1.0) > 1e-6:
             payload["speed"] = self.settings.loom_tts_speed
         return payload

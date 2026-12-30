@@ -71,6 +71,7 @@ class Settings(BaseSettings):
     loom_tts_model: str = Field(default="", validation_alias="LOOM_TTS_MODEL")
     loom_tts_voice: str = Field(default="aiden", validation_alias="LOOM_TTS_VOICE")
     loom_tts_speed: float = Field(default=1.0, ge=0.5, le=2.0, validation_alias="LOOM_TTS_SPEED")
+    loom_tts_instructions: str = Field(default="", validation_alias="LOOM_TTS_INSTRUCTIONS")
     loom_tts_pronunciations: dict[str, str] = Field(
         default_factory=dict, validation_alias="LOOM_TTS_PRONUNCIATIONS"
     )
