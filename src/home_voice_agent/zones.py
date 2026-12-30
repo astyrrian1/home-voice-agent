@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
+from urllib.parse import urlparse
 
 import yaml
 
@@ -14,10 +15,24 @@ if TYPE_CHECKING:
     from .settings import Settings
 
 ZoneCapability = Literal["duplex", "announce"]
+MediaTransportKind = Literal["go2rtc", "rtsp_direct", "null"]
 DEFAULT_ZONE_ID = "front_door"
 VALID_ZONE_CAPABILITIES: frozenset[str] = frozenset({"duplex", "announce"})
+VALID_MEDIA_TRANSPORTS: frozenset[str] = frozenset({"go2rtc", "rtsp_direct", "null"})
 ZONE_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 TALK_STREAM_PATTERN = re.compile(r"^[a-zA-Z0-9._-]{1,128}$")
+
+
+def _validate_optional_http_url(raw: str | None, *, field_name: str, zone_id: str) -> str:
+    if raw is None:
+        return ""
+    clean = raw.strip()
+    if not clean:
+        return ""
+    parsed = urlparse(clean)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(f"Zone {zone_id!r} field {field_name!r} must be an http(s) URL")
+    return clean
 
 
 @dataclass(frozen=True)
@@ -33,6 +48,9 @@ class VoiceZoneConfig:
     go2rtc_rtsp_url: str = ""
     go2rtc_talk_stream: str = ""
     go2rtc_snapshot_stream: str = ""
+    media_transport: MediaTransportKind | None = None
+    snapshot_url: str = ""
+    talk_webhook_url: str = ""
     aec_stream_delay_ms: int = 160
     aec_render_lead_ms: int = 360
     post_playback_echo_tail_ms: int = 1350
@@ -86,6 +104,7 @@ class VoiceZoneConfig:
             "display_name": self.display_name,
             "priority": self.priority,
             "capabilities": sorted(self.capabilities),
+            "media_transport": self.media_transport,
             "half_duplex_mode": self.half_duplex_mode,
             "aec_stream_delay_ms": self.aec_stream_delay_ms,
             "aec_render_lead_ms": self.aec_render_lead_ms,
@@ -99,25 +118,37 @@ class VoiceZoneConfig:
 
 def default_zone_from_settings(settings: Settings) -> VoiceZoneConfig:
     """Synthesize the default single front_door zone matching legacy Settings behavior."""
-    normalized_rtsp = (
-        normalize_go2rtc_audio_rtsp_url(settings.go2rtc_rtsp_url)
-        if settings.go2rtc_rtsp_url.strip()
-        else ""
+    if settings.media_transport == "go2rtc":
+        audio_url = settings.audio_input_url.strip() or settings.go2rtc_rtsp_url
+        normalized_rtsp = normalize_go2rtc_audio_rtsp_url(audio_url) if audio_url.strip() else ""
+        snapshot_stream = settings.go2rtc_snapshot_stream.strip()
+        if not snapshot_stream and normalized_rtsp:
+            snapshot_stream = extract_go2rtc_stream_name(
+                normalized_rtsp,
+                go2rtc_base_url=settings.go2rtc_base_url,
+            )
+        talk_stream = settings.go2rtc_talk_stream
+    else:
+        audio_url = settings.audio_input_url.strip()
+        snapshot_stream = ""
+        talk_stream = ""
+    snapshot_url = _validate_optional_http_url(
+        settings.snapshot_url, field_name="snapshot_url", zone_id=DEFAULT_ZONE_ID
     )
-    snapshot_stream = settings.go2rtc_snapshot_stream.strip()
-    if not snapshot_stream and normalized_rtsp:
-        snapshot_stream = extract_go2rtc_stream_name(
-            normalized_rtsp,
-            go2rtc_base_url=settings.go2rtc_base_url,
-        )
+    talk_webhook_url = _validate_optional_http_url(
+        settings.media_talk_webhook_url, field_name="talk_webhook_url", zone_id=DEFAULT_ZONE_ID
+    )
     return VoiceZoneConfig(
         zone_id=DEFAULT_ZONE_ID,
         display_name="Front Door",
         priority=100,
         capabilities=frozenset({"duplex", "announce"}),
-        go2rtc_rtsp_url=settings.go2rtc_rtsp_url,
-        go2rtc_talk_stream=settings.go2rtc_talk_stream,
+        go2rtc_rtsp_url=audio_url,
+        go2rtc_talk_stream=talk_stream,
         go2rtc_snapshot_stream=snapshot_stream,
+        media_transport=settings.media_transport,
+        snapshot_url=snapshot_url,
+        talk_webhook_url=talk_webhook_url,
         aec_stream_delay_ms=settings.aec_stream_delay_ms,
         aec_render_lead_ms=settings.aec_render_lead_ms,
         post_playback_echo_tail_ms=settings.post_playback_echo_tail_ms,
@@ -238,29 +269,56 @@ def load_zones_config(settings: Settings) -> tuple[VoiceZoneConfig, ...]:
             zone_id=zone_id,
         )
         capabilities = _parse_capabilities(entry.get("capabilities"), zone_id=zone_id)
-        go2rtc_rtsp_url = str(entry.get("go2rtc_rtsp_url") or "").strip()
-        if "duplex" in capabilities and not go2rtc_rtsp_url:
+        raw_transport = _optional_str(entry.get("media_transport"))
+        zone_transport: MediaTransportKind | None = None
+        if raw_transport is not None:
+            norm_transport = raw_transport.lower()
+            if norm_transport not in VALID_MEDIA_TRANSPORTS:
+                raise ValueError(
+                    f"Zone {zone_id!r} has invalid media_transport {raw_transport!r}; "
+                    f"expected one of {sorted(VALID_MEDIA_TRANSPORTS)}"
+                )
+            zone_transport = norm_transport  # type: ignore[assignment]
+        effective_transport: MediaTransportKind = zone_transport or settings.media_transport
+
+        audio_input_url = str(
+            entry.get("audio_input_url") or entry.get("go2rtc_rtsp_url") or ""
+        ).strip()
+        if (
+            "duplex" in capabilities
+            and effective_transport in {"go2rtc", "rtsp_direct"}
+            and not audio_input_url
+        ):
             raise ValueError(
-                f"Zone {zone_id!r} with 'duplex' capability requires a non-empty 'go2rtc_rtsp_url'"
+                f"Zone {zone_id!r} with 'duplex' capability and transport {effective_transport!r} "
+                "requires a non-empty 'audio_input_url' (or 'go2rtc_rtsp_url')"
             )
-        go2rtc_talk_stream = str(entry.get("go2rtc_talk_stream") or "").strip()
-        if not go2rtc_talk_stream:
-            raise ValueError(f"Zone {zone_id!r} requires a non-empty 'go2rtc_talk_stream'")
-        if not TALK_STREAM_PATTERN.fullmatch(go2rtc_talk_stream):
-            raise ValueError(
-                f"Zone {zone_id!r} has invalid go2rtc_talk_stream {go2rtc_talk_stream!r}"
-            )
-        if go2rtc_talk_stream in seen_talk_streams:
-            raise ValueError(
-                f"Duplicate go2rtc_talk_stream {go2rtc_talk_stream!r} in {resolved_path}"
-            )
-        seen_talk_streams.add(go2rtc_talk_stream)
+        talk_target = str(entry.get("talk_target") or entry.get("go2rtc_talk_stream") or "").strip()
+        if effective_transport == "go2rtc":
+            if not talk_target:
+                raise ValueError(f"Zone {zone_id!r} requires a non-empty 'go2rtc_talk_stream'")
+            if not TALK_STREAM_PATTERN.fullmatch(talk_target):
+                raise ValueError(f"Zone {zone_id!r} has invalid go2rtc_talk_stream {talk_target!r}")
+            if talk_target in seen_talk_streams:
+                raise ValueError(f"Duplicate go2rtc_talk_stream {talk_target!r} in {resolved_path}")
+            seen_talk_streams.add(talk_target)
+
         go2rtc_snapshot_stream = str(entry.get("go2rtc_snapshot_stream") or "").strip()
-        if not go2rtc_snapshot_stream and go2rtc_rtsp_url:
+        if not go2rtc_snapshot_stream and audio_input_url and effective_transport == "go2rtc":
             go2rtc_snapshot_stream = extract_go2rtc_stream_name(
-                normalize_go2rtc_audio_rtsp_url(go2rtc_rtsp_url),
+                normalize_go2rtc_audio_rtsp_url(audio_input_url),
                 go2rtc_base_url=settings.go2rtc_base_url,
             )
+        snapshot_url = _validate_optional_http_url(
+            _optional_str(entry.get("snapshot_url")),
+            field_name="snapshot_url",
+            zone_id=zone_id,
+        )
+        talk_webhook_url = _validate_optional_http_url(
+            _optional_str(entry.get("talk_webhook_url")),
+            field_name="talk_webhook_url",
+            zone_id=zone_id,
+        )
         aec_stream_delay_ms = _parse_int(
             entry.get("aec_stream_delay_ms"),
             default=settings.aec_stream_delay_ms,
@@ -307,9 +365,12 @@ def load_zones_config(settings: Settings) -> tuple[VoiceZoneConfig, ...]:
                 display_name=display_name,
                 priority=priority,
                 capabilities=capabilities,
-                go2rtc_rtsp_url=go2rtc_rtsp_url,
-                go2rtc_talk_stream=go2rtc_talk_stream,
+                go2rtc_rtsp_url=audio_input_url,
+                go2rtc_talk_stream=talk_target,
                 go2rtc_snapshot_stream=go2rtc_snapshot_stream,
+                media_transport=zone_transport,
+                snapshot_url=snapshot_url,
+                talk_webhook_url=talk_webhook_url,
                 aec_stream_delay_ms=aec_stream_delay_ms,
                 aec_render_lead_ms=aec_render_lead_ms,
                 post_playback_echo_tail_ms=post_playback_echo_tail_ms,

@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 
 from .dsp import CAPTURE_CHUNK_BYTES_16K, normalize_go2rtc_audio_rtsp_url
+from .media_transports import fetch_http_jpeg
 from .metrics import AgentMetrics
 from .speaker_queue import DoorbellSpeakerQueue
 from .webrtc_transport import (
@@ -33,6 +34,8 @@ class Go2RtcBridge:
         talk_stream: str,
         mic_stream: str = "",
         snapshot_stream: str = "",
+        snapshot_url: str = "",
+        snapshot_auth_token: str = "",
         snapshot_max_width: int = 1024,
         webrtc_connect_timeout_seconds: float = 3.5,
         passive_mode: bool = True,
@@ -48,6 +51,8 @@ class Go2RtcBridge:
             go2rtc_base_url=self.go2rtc_base_url,
         )
         self.snapshot_stream = snapshot_stream.strip() or self.mic_stream
+        self.snapshot_url = snapshot_url.strip()
+        self.snapshot_auth_token = snapshot_auth_token.strip()
         self.snapshot_max_width = max(0, int(snapshot_max_width))
         self.webrtc_connect_timeout_seconds = max(0.2, float(webrtc_connect_timeout_seconds))
         self.passive_mode = passive_mode
@@ -272,10 +277,21 @@ class Go2RtcBridge:
         await self._close_webrtc_sessions()
 
     async def fetch_snapshot_jpeg(self, *, timeout_seconds: float = 2.0) -> bytes | None:
-        """Fetch a still JPEG directly from go2rtc /api/frame.jpeg without an HA proxy hop."""
-        if self.passive_mode or not self.snapshot_stream:
+        """Fetch a still JPEG from optional snapshot_url or go2rtc /api/frame.jpeg."""
+        if self.passive_mode:
             return None
         client = self._get_client()
+        if self.snapshot_url:
+            direct = await fetch_http_jpeg(
+                client,
+                self.snapshot_url,
+                token=self.snapshot_auth_token,
+                timeout_seconds=timeout_seconds,
+            )
+            if direct is not None:
+                return direct
+        if not self.snapshot_stream:
+            return None
         params: dict[str, str] = {"src": self.snapshot_stream}
         if self.snapshot_max_width > 0:
             params["width"] = str(self.snapshot_max_width)

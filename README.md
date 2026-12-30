@@ -11,7 +11,19 @@ Zero cloud AI SDKs, zero external speech APIs, and zero lock/alarm/access-contro
 - **Swappable Local Inference (`loom`, `openai_compat`, `rocm`):** Primary production path runs **AMD HRX Loom** (`granite-speech-5.0-470m-turboctc`, `gemma-4-E4B-it` with KV-cache checkpoints, and `Kokoro-82M` / `Qwen3-TTS`). Or set `INFERENCE_BACKEND=openai_compat` with `STT_URL` / `LLM_URL` / `TTS_URL` to run against any OpenAI-compatible local servers (Ollama, vLLM, llama.cpp, Speaches, Kokoro-FastAPI) without a Loom lockfile. Fails closed (`/readyz` HTTP `503`) unless the active inference backend and native AEC worker are live.
 - **Full-Duplex WebRTC Audio & Barge-In:** Outbound local-LAN WebRTC (`/api/webrtc` `PCMU/8000` speaker `#backchannel=1` + on-demand WebRTC Opus or in-process `PyAV` mic decode—zero `ffmpeg` subprocesses and zero reverse HTTP pulls). Paired with a 10 ms C++17 WebRTC AudioProcessing worker (AEC + high-pass filter + noise suppression + stateful 45-tap polyphase `2/3` anti-alias decimator) and local CPU Silero VAD v5 wind gating so visitors can interrupt mid-sentence without echo loops.
 - **Unified Agent-Orchestrated Loop:** One multimodal tool-calling loop handles visitor speech, 6 s silence heartbeats, porch-empty events, and owner quick-actions via externalized prompts in [`prompts/`](prompts/). The agent decides dynamically when to speak, call `notify_occupants`, call `end_session`, or call `stay_silent` (which rolls back the KV checkpoint cleanly with zero context bloat).
-- **Decoupled Home Automation & OpenAPI 3.1 Ingress:** Run with **Home Assistant** (`HOME_PLATFORM=homeassistant`, WebSocket state watcher, grouped mobile notifications, standard `HA_ANNOUNCE_SERVICE=tts.speak` or custom indoor TTS service) or completely **standalone** (`HOME_PLATFORM=standalone` / `webhook`, zero-HA in-memory state + optional JSON `WEBHOOK_URL`). Frigate MQTT is optional (`FRIGATE_MQTT_HOST=""` disables it); any NVR, button, or script can drive ring, person, door, and owner-action events directly through the documented OpenAPI `/v1/events/*` HTTP API (`/docs`, `/openapi.json`).
+- **Decoupled Home Automation, Media Transport & OpenAPI 3.1 Ingress:** Every external dependency is a setting of your choosing (`INFERENCE_BACKEND`, `HOME_PLATFORM`, `MEDIA_TRANSPORT`, `FRIGATE_MQTT_HOST`, `ONVIF_ENABLED`). Run with **Home Assistant + `go2rtc` + Frigate**, or completely **standalone** (`HOME_PLATFORM=standalone`, `MEDIA_TRANSPORT=rtsp_direct` or `null`, `FRIGATE_MQTT_HOST=""`, `INFERENCE_BACKEND=openai_compat`) using [`zones.standalone.example.yaml`](zones.standalone.example.yaml) and the OpenAPI `/v1/events/*` HTTP API (`/docs`, `/openapi.json`).
+
+## Pluggable Adapter Settings
+
+Swap any external integration independently via environment variables or `$VOICE_AGENT_OVERLAY_DIR/profile.yaml`:
+
+| Subsystem | Setting | Options | Notes |
+| --- | --- | --- | --- |
+| **Inference** | `INFERENCE_BACKEND` | `loom` \| `openai_compat` \| `rocm` | `openai_compat` targets any OpenAI-compatible `STT_URL` / `LLM_URL` / `TTS_URL`. |
+| **Home platform** | `HOME_PLATFORM` | `homeassistant` \| `standalone` \| `webhook` | `standalone`/`webhook` track door/enable state in memory and optionally POST JSON to `WEBHOOK_URL`. |
+| **Media transport** | `MEDIA_TRANSPORT` | `go2rtc` \| `rtsp_direct` \| `null` | `rtsp_direct` uses direct PyAV `AUDIO_INPUT_URL`, HTTP(S) `SNAPSHOT_URL`, and optional WAV POST `MEDIA_TALK_WEBHOOK_URL`. Can also be set per zone in `zones.yaml`. |
+| **Event ingress** | `FRIGATE_MQTT_HOST` | host or `""` | Leave empty to disable Frigate MQTT and drive events via `POST /v1/events/*`. |
+| **Doorbell button** | `ONVIF_ENABLED` | `false` \| `true` | Optional ONVIF PullPoint button listener. |
 
 ---
 

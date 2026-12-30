@@ -21,6 +21,8 @@ _FORBIDDEN_PROFILE_SECRET_KEYS: frozenset[str] = frozenset(
         "inference_api_key",
         "webhook_token",
         "onvif_password",
+        "snapshot_auth_token",
+        "media_talk_webhook_token",
     }
 )
 
@@ -215,6 +217,23 @@ class Settings(BaseSettings):
     )
     aec_require_native_engine: bool = Field(
         default=True, validation_alias="AEC_REQUIRE_NATIVE_ENGINE"
+    )
+
+    # Media transport backend ("go2rtc", "rtsp_direct", or "null")
+    media_transport: Literal["go2rtc", "rtsp_direct", "null"] = Field(
+        default="go2rtc", validation_alias="MEDIA_TRANSPORT"
+    )
+    audio_input_url: str = Field(default="", validation_alias="AUDIO_INPUT_URL")
+    snapshot_url: str = Field(default="", validation_alias="SNAPSHOT_URL")
+    snapshot_auth_token: SecretStr | None = Field(
+        default=None, validation_alias="SNAPSHOT_AUTH_TOKEN"
+    )
+    media_talk_webhook_url: str = Field(default="", validation_alias="MEDIA_TALK_WEBHOOK_URL")
+    media_talk_webhook_token: SecretStr | None = Field(
+        default=None, validation_alias="MEDIA_TALK_WEBHOOK_TOKEN"
+    )
+    media_talk_webhook_timeout_seconds: float = Field(
+        default=5.0, gt=0.1, le=30.0, validation_alias="MEDIA_TALK_WEBHOOK_TIMEOUT_SECONDS"
     )
 
     # go2rtc audio transport (outbound WebRTC /api/webrtc + in-process PyAV; zero ffmpeg, zero inbound WAV)

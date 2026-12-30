@@ -59,6 +59,7 @@ def build_redacted_config_summary(cfg: Settings) -> dict[str, Any]:
         "listen_port": cfg.listen_port,
         "inference_backend": cfg.inference_backend,
         "home_platform": cfg.home_platform,
+        "media_transport": cfg.media_transport,
         "overlay_dir": str(cfg.overlay_dir) if cfg.overlay_dir is not None else None,
         "zones_config_path": (
             str(cfg.zones_config_path) if cfg.zones_config_path is not None else None
@@ -70,6 +71,9 @@ def build_redacted_config_summary(cfg: Settings) -> dict[str, Any]:
         "urls": {
             "go2rtc_base_url": _redact_url(cfg.go2rtc_base_url),
             "go2rtc_rtsp_url": _redact_url(cfg.go2rtc_rtsp_url),
+            "audio_input_url": _redact_url(cfg.audio_input_url),
+            "snapshot_url": _redact_url(cfg.snapshot_url),
+            "media_talk_webhook_url": _redact_url(cfg.media_talk_webhook_url),
             "ha_base_url": _redact_url(cfg.ha_base_url),
             "loom_speech_url": _redact_url(cfg.loom_speech_url),
             "loom_llm_url": _redact_url(cfg.loom_llm_url),
@@ -88,11 +92,14 @@ def build_redacted_config_summary(cfg: Settings) -> dict[str, Any]:
             "inference_api_key": cfg.inference_api_key is not None,
             "webhook_token": cfg.webhook_token is not None,
             "onvif_password": cfg.onvif_password is not None,
+            "snapshot_auth_token": cfg.snapshot_auth_token is not None,
+            "media_talk_webhook_token": cfg.media_talk_webhook_token is not None,
         },
         "zones": [
             {
                 "zone_id": z.zone_id,
                 "capabilities": sorted(z.capabilities),
+                "media_transport": z.media_transport or cfg.media_transport,
                 "has_tts_voice_override": z.tts_voice is not None,
                 "has_tts_instructions_override": z.tts_instructions is not None,
                 "tts_atempo": z.tts_atempo,

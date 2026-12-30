@@ -20,7 +20,6 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from . import __version__
 from .aec import AecUnavailableError, WarmAecWorkerPool, probe_aec_worker
-from .go2rtc_bridge import Go2RtcBridge
 from .ha_ws import HomeAssistantBridge
 from .loom_engine import (
     MAX_TTS_CHARS,
@@ -30,10 +29,11 @@ from .loom_engine import (
 )
 from .loom_lock import LoomProvenanceError, load_loom_lock, verify_live_loom_models
 from .loom_text import MAX_TONE_INSTRUCTION_CHARS
+from .media_transports import build_zone_transport
 from .metrics import AgentMetrics
 from .observability import EventBus, _scrub_string
 from .orchestrator import DoorbellOrchestrator
-from .ports import CONTEXT_KEY_PATTERN, HomePlatform, VoiceEngine
+from .ports import CONTEXT_KEY_PATTERN, HomePlatform, MediaTransport, VoiceEngine
 from .rocm_engine import RocmConversationEngine
 from .rocm_lock import RocmProvenanceError, load_rocm_lock, verify_live_rocm_models
 from .settings import Settings
@@ -102,6 +102,7 @@ class HealthzResponse(BaseModel):
     passive_mode: bool
     inference_backend: str
     home_platform: str
+    media_transport: str
 
 
 class RingEventRequest(BaseModel):
@@ -530,6 +531,7 @@ def create_app(
                     "passive_mode": cfg.passive_mode,
                     "inference_backend": cfg.inference_backend,
                     "home_platform": cfg.home_platform,
+                    "media_transport": cfg.media_transport,
                     backend_key: _sanitize_backend_readiness(backend_verified),
                     "aec": aec_verified,
                 }
@@ -547,6 +549,7 @@ def create_app(
                     "passive_mode": cfg.passive_mode,
                     "inference_backend": cfg.inference_backend,
                     "home_platform": cfg.home_platform,
+                    "media_transport": cfg.media_transport,
                     "error": _sanitize_readyz_error(exc),
                 }
                 status_code = 503
@@ -589,18 +592,13 @@ def create_app(
             if any(z.zone_id == DEFAULT_ZONE_ID for z in zones)
             else zones[0].zone_id
         )
-        zone_bridges: dict[str, Go2RtcBridge] = {}
+        zone_bridges: dict[str, MediaTransport] = {}
         for z in zones:
             is_default = z.zone_id == default_zone_id
-            zone_bridges[z.zone_id] = Go2RtcBridge(
-                go2rtc_base_url=cfg.go2rtc_base_url,
-                rtsp_url=z.go2rtc_rtsp_url or (cfg.go2rtc_rtsp_url if is_default else ""),
-                mic_stream=(cfg.go2rtc_mic_stream if is_default else ""),
-                snapshot_stream=z.go2rtc_snapshot_stream
-                or (cfg.go2rtc_snapshot_stream if is_default else ""),
-                snapshot_max_width=cfg.snapshot_max_width,
-                talk_stream=z.go2rtc_talk_stream or (cfg.go2rtc_talk_stream if is_default else ""),
-                passive_mode=cfg.passive_mode,
+            zone_bridges[z.zone_id] = build_zone_transport(
+                z,
+                cfg,
+                is_default=is_default,
                 http_transport=http_transport,
                 metrics=metrics,
             )
@@ -705,6 +703,7 @@ def create_app(
             passive_mode=cfg.passive_mode,
             inference_backend=cfg.inference_backend,
             home_platform=cfg.home_platform,
+            media_transport=cfg.media_transport,
         )
 
     @app.get("/readyz", tags=["health"])

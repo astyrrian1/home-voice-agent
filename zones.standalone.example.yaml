@@ -1,0 +1,18 @@
+# Standalone zones example — NO go2rtc, NO Home Assistant, NO Frigate required.
+# RFC 5737 documentation addresses are used below.
+
+zones:
+  - zone_id: front_entry
+    display_name: Front Entry
+    priority: 100
+    media_transport: rtsp_direct
+    capabilities: [duplex, announce]
+    audio_input_url: rtsp://198.51.100.10:554/front_entry_audio
+    snapshot_url: https://cameras.example.invalid/front_entry/latest.jpg
+    talk_webhook_url: https://hooks.example.invalid/intercom/front_entry/play
+
+  - zone_id: silent_kiosk
+    display_name: Virtual Kiosk
+    priority: 50
+    media_transport: "null"
+    capabilities: [announce]
