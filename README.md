@@ -1,6 +1,6 @@
 # Home Voice Agent
 
-Full-duplex, 100% local front-door voice concierge designed for **AMD Strix Halo (`gfx1151`)** and **HRX Loom (`loom-serve`)**, integrated directly with **`go2rtc`**, **Home Assistant**, and **Frigate**.
+Full-duplex, 100% local front-door voice concierge targeting **AMD Strix Halo (`gfx1151`)** and **HRX Loom (`loom-serve`)** via OpenAI-compatible HTTP endpoints (with optional **ROCm** and generic **OpenAI-compatible** backends), integrated directly with **`go2rtc`**, **Home Assistant**, and **Frigate**.
 
 Zero cloud AI SDKs, zero external speech APIs, and zero lock/alarm/access-control exposure to the porch.
 

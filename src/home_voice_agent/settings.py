@@ -152,6 +152,8 @@ class Settings(BaseSettings):
     )
     # Optional append-only JSONL sink for observability events (empty = memory/SSE only)
     event_log_path: str = Field(default="", validation_alias="EVENT_LOG_PATH")
+    # Privacy: keep raw conversation text out of INFO logs unless explicitly opted in
+    log_conversation_text: bool = Field(default=False, validation_alias="LOG_CONVERSATION_TEXT")
     # Vision snapshot settle, width cap, standby age-gated refresh & button-session empty-porch cleanup
     snapshot_max_width: int = Field(
         default=1024, ge=0, le=4096, validation_alias="SNAPSHOT_MAX_WIDTH"

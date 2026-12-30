@@ -5,6 +5,7 @@ import contextlib
 import hmac
 import json
 import logging
+import re
 import sys
 import time
 from collections.abc import AsyncIterator
@@ -29,7 +30,7 @@ from .loom_engine import (
 )
 from .loom_lock import LoomProvenanceError, load_loom_lock, verify_live_loom_models
 from .metrics import AgentMetrics
-from .observability import EventBus
+from .observability import EventBus, _scrub_string
 from .orchestrator import DoorbellOrchestrator
 from .ports import CONTEXT_KEY_PATTERN, HomePlatform, VoiceEngine
 from .rocm_engine import RocmConversationEngine
@@ -52,6 +53,43 @@ _SHORT_ACTION_TO_VERB: dict[str, str] = {
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "::ffff:127.0.0.1"})
 _EVENT_BEARER_SCHEME = HTTPBearer(auto_error=False)
+_READY_URL_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s'\"<>]+")
+
+
+def _sanitize_readyz_error(exc: Exception) -> str:
+    """Return a concise, credential- and URL-free error string for unauthenticated /readyz."""
+    raw = _scrub_string(str(exc))
+    redacted = _READY_URL_RE.sub("[REDACTED_URL]", raw)
+    redacted = " ".join(redacted.split())[:160]
+    if redacted:
+        return f"{type(exc).__name__}: {redacted}"
+    return type(exc).__name__
+
+
+def _sanitize_backend_readiness(verified: dict[str, Any]) -> dict[str, Any]:
+    """Strip configured endpoint URLs/credentials before returning readiness publicly."""
+    out: dict[str, Any] = {
+        "ok": bool(verified.get("ok", True)),
+        "engine": str(verified.get("engine") or ""),
+    }
+    if isinstance(verified.get("verified_slots"), list):
+        out["verified_slots"] = list(verified["verified_slots"])
+    if isinstance(verified.get("models"), dict):
+        out["models"] = {str(k): str(v) for k, v in verified["models"].items()}
+    details = verified.get("details")
+    if isinstance(details, dict):
+        safe_details: dict[str, dict[str, str]] = {}
+        for slot_name, slot_info in details.items():
+            if not isinstance(slot_info, dict):
+                continue
+            entry: dict[str, str] = {}
+            for field_name in ("model_id", "loom_kind", "registration", "kind"):
+                val = slot_info.get(field_name)
+                if isinstance(val, str) and val:
+                    entry[field_name] = val
+            safe_details[str(slot_name)] = entry
+        out["details"] = safe_details
+    return out
 
 
 class HealthzResponse(BaseModel):
@@ -438,13 +476,12 @@ def create_app(
                             body_json = resp.json()
                             if not isinstance(body_json, dict):
                                 raise ValueError(
-                                    f"OpenAI-compatible endpoint {base_url}/v1/models did not return a JSON object"
+                                    "OpenAI-compatible /v1/models endpoint did not return a JSON object"
                                 )
                             checked_urls.add(base_url)
                     backend_verified = {
                         "ok": True,
                         "engine": "openai_compat",
-                        "endpoints": endpoints,
                         "models": {
                             "stt": cfg.stt_model,
                             "llm": cfg.llm_model,
@@ -487,7 +524,7 @@ def create_app(
                     "passive_mode": cfg.passive_mode,
                     "inference_backend": cfg.inference_backend,
                     "home_platform": cfg.home_platform,
-                    backend_key: backend_verified,
+                    backend_key: _sanitize_backend_readiness(backend_verified),
                     "aec": aec_verified,
                 }
                 status_code = 200
@@ -504,7 +541,7 @@ def create_app(
                     "passive_mode": cfg.passive_mode,
                     "inference_backend": cfg.inference_backend,
                     "home_platform": cfg.home_platform,
-                    "error": str(exc),
+                    "error": _sanitize_readyz_error(exc),
                 }
                 status_code = 503
 

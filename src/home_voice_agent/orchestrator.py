@@ -947,10 +947,10 @@ class DoorbellOrchestrator:
                     )
                 session.context.messages.append({"role": "assistant", "content": utterance})
                 LOGGER.info(
-                    "Spoke owner action gen=%d on %s: %r",
+                    "Spoke owner action gen=%d on %s: %s",
                     generation_id,
                     session.session_id,
-                    utterance,
+                    self._format_log_text(utterance),
                 )
                 if (
                     end_after_speech
@@ -1365,6 +1365,12 @@ class DoorbellOrchestrator:
                 )
         return True, ("preempted_and_started" if preempted else "session_started")
 
+    def _format_log_text(self, text: str) -> str:
+        clean = text or ""
+        if self.settings.log_conversation_text:
+            return repr(clean)
+        return f"<redacted chars={len(clean)} words={len(clean.split())}>"
+
     def _record_transcript_line(
         self,
         session: _ActiveDoorSession,
@@ -1424,10 +1430,10 @@ class DoorbellOrchestrator:
             },
         )
         LOGGER.info(
-            "Dispatching household notification on %s (visitor=%r, purpose=%r, home_count=%d)",
+            "Dispatching household notification on %s (visitor=%s, purpose=%s, home_count=%d)",
             session.session_id,
-            notification.visitor_name,
-            notification.purpose,
+            self._format_log_text(notification.visitor_name),
+            self._format_log_text(notification.purpose),
             self.ha.occupants_home_count,
         )
         self._spawn_bg_task(
@@ -1500,7 +1506,7 @@ class DoorbellOrchestrator:
                 if result.assistant_reply:
                     self._record_transcript_line(session, f"Agent: {result.assistant_reply}")
                 LOGGER.info(
-                    "Live vision greeting gen=%d on %s in %.0fms (person_detected=%s, snap=%dB, ttft=%.0fms, first_audio=%.0fms): %r",
+                    "Live vision greeting gen=%d on %s in %.0fms (person_detected=%s, snap=%dB, ttft=%.0fms, first_audio=%.0fms): %s",
                     gen_id,
                     session.session_id,
                     (time.perf_counter() - t0) * 1000.0,
@@ -1508,7 +1514,7 @@ class DoorbellOrchestrator:
                     len(snap) if snap else 0,
                     result.llm_ttft_seconds * 1000.0,
                     result.first_audio_seconds * 1000.0,
-                    result.assistant_reply,
+                    self._format_log_text(result.assistant_reply),
                 )
         except asyncio.CancelledError:
             raise
@@ -1566,11 +1572,11 @@ class DoorbellOrchestrator:
                 },
             )
             LOGGER.info(
-                "Prefilled vision/KV context for %s in %.0fms (snap_bytes=%d, note=%r)",
+                "Prefilled vision/KV context for %s in %.0fms (snap_bytes=%d, note=%s)",
                 session.session_id,
                 elapsed_ms,
                 len(snap) if snap else 0,
-                session.context.visual_summary,
+                self._format_log_text(session.context.visual_summary),
             )
         except asyncio.CancelledError:
             raise
@@ -1588,9 +1594,9 @@ class DoorbellOrchestrator:
                     snapshot_jpeg=snap,
                 )
                 LOGGER.info(
-                    "Refreshed post-notify standby snapshot on %s (note=%r)",
+                    "Refreshed post-notify standby snapshot on %s (note=%s)",
                     session.session_id,
-                    note,
+                    self._format_log_text(note),
                 )
         except asyncio.CancelledError:
             raise
@@ -1973,11 +1979,11 @@ class DoorbellOrchestrator:
                     session.speaker_queue.flush_generation_tail(generation_id=gen)
                     self._record_transcript_line(session, f"Agent: {result.assistant_reply}")
                     LOGGER.info(
-                        "Spoke closing goodbye gen=%d on %s (%s): %r",
+                        "Spoke closing goodbye gen=%d on %s (%s): %s",
                         gen,
                         session.session_id,
                         reason,
-                        result.assistant_reply,
+                        self._format_log_text(result.assistant_reply),
                     )
                     await self._drain_closing_utterance(session, gen)
         except TimeoutError:
@@ -2088,7 +2094,7 @@ class DoorbellOrchestrator:
             if result.notification is not None:
                 self._dispatch_notification_once(session, result.notification)
             LOGGER.info(
-                "Agent event gen=%d on %s | silent=%s end=%s cancelled=%s kv_pos=%s | ttft=%.0fms first_audio=%.0fms | event=%r -> reply=%r",
+                "Agent event gen=%d on %s | silent=%s end=%s cancelled=%s kv_pos=%s | ttft=%.0fms first_audio=%.0fms | event=%s -> reply=%s",
                 generation_id,
                 session.session_id,
                 result.stay_silent_requested,
@@ -2097,8 +2103,8 @@ class DoorbellOrchestrator:
                 result.kv_attached_tokens,
                 result.llm_ttft_seconds * 1000.0,
                 result.first_audio_seconds * 1000.0,
-                event_text,
-                result.assistant_reply,
+                self._format_log_text(event_text),
+                self._format_log_text(result.assistant_reply),
             )
             if (
                 (result.end_session_requested or force_end_after_speech)
@@ -2203,14 +2209,14 @@ class DoorbellOrchestrator:
             if result.assistant_reply:
                 self._record_transcript_line(session, f"Agent: {result.assistant_reply}")
             LOGGER.info(
-                "Standby check-in gen=%d on %s | cancelled=%s kv_pos=%s | ttft=%.0fms first_audio=%.0fms | reply=%r",
+                "Standby check-in gen=%d on %s | cancelled=%s kv_pos=%s | ttft=%.0fms first_audio=%.0fms | reply=%s",
                 generation_id,
                 session.session_id,
                 result.cancelled,
                 result.kv_attached_tokens,
                 result.llm_ttft_seconds * 1000.0,
                 result.first_audio_seconds * 1000.0,
-                result.assistant_reply,
+                self._format_log_text(result.assistant_reply),
             )
         except asyncio.CancelledError:
             raise
@@ -2408,7 +2414,7 @@ class DoorbellOrchestrator:
             if result.assistant_reply:
                 self._record_transcript_line(session, f"Agent: {result.assistant_reply}")
             LOGGER.info(
-                "Turn gen=%d on %s | cancelled=%s kv_pos=%s notified=%s end=%s | stt=%.0fms ttft=%.0fms first_audio=%.0fms | visitor=%r -> reply=%r",
+                "Turn gen=%d on %s | cancelled=%s kv_pos=%s notified=%s end=%s | stt=%.0fms ttft=%.0fms first_audio=%.0fms | visitor=%s -> reply=%s",
                 generation_id,
                 session.session_id,
                 result.cancelled,
@@ -2418,8 +2424,8 @@ class DoorbellOrchestrator:
                 result.stt_latency_seconds * 1000.0,
                 result.llm_ttft_seconds * 1000.0,
                 result.first_audio_seconds * 1000.0,
-                result.visitor_transcript,
-                result.assistant_reply,
+                self._format_log_text(result.visitor_transcript),
+                self._format_log_text(result.assistant_reply),
             )
             if result.notification is not None:
                 self._dispatch_notification_once(session, result.notification)

@@ -68,6 +68,6 @@ Both backends run **identical model checkpoints**:
 
 Genuine runtime/architectural differences (kept as-is rather than artificially handicapped):
 1. **Speculative drafting:** Loom natively runs `gemma4-assistant` (`draft_depth=3`); `llama-server` loaded `-md` without error but drafted `0` tokens (`llamacpp:spec_decode_num_draft_tokens_total = 0`).
-2. **TTS vocoder precision & Block 2+ chunking:** ROCm runs `speech_tokenizer` in `BF16` with 8-frame blocks and 25-frame left context padded to `(8, 16, 24, 33)`; `qwen3-tts-loom` runs the vocoder in `F32` with 16-frame Block 2+ and 10-frame compact context. (See [`docs/plans/qwen3-tts-loom-optimization-plan.md`](../plans/qwen3-tts-loom-optimization-plan.md) for planned Part 2 `qwen3-tts-loom` kernel optimizations.)
+2. **TTS vocoder precision & Block 2+ chunking:** ROCm runs `speech_tokenizer` in `BF16` with 8-frame blocks and 25-frame left context padded to `(8, 16, 24, 33)`; `qwen3-tts-loom` runs the vocoder in `F32` with 16-frame Block 2+ and 10-frame compact context. (Further `qwen3-tts-loom` kernel optimizations are tracked separately.)
 3. **Vision prefill topology:** Loom decouples stateless vision `SCENE:` describe from text-only `X-Loom-Session` (so Gemma-4 emits 100% native `tool_calls` on warm KV); ROCm passes `image_url` directly into `llama-server --jinja` slot 0.
 4. **Granite STT runtime:** Loom runs AOT-compiled GPU kernels; `home-voice-rocm-speech` runs eager PyTorch ROCm BF16.

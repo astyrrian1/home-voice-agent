@@ -89,7 +89,16 @@ chmod 644 ~/.config/home-voice-agent/prompts/*
 
 Edit `~/.config/home-voice-agent/agent.env`:
 1. Start with `PASSIVE_MODE=true` while verifying `/readyz`, then set `PASSIVE_MODE=false` once any legacy doorbell agent is stopped.
-2. Keep `LISTEN_HOST=127.0.0.1` unless an allowlisted LAN Prometheus scraper needs `:8189/metrics` (if exposing `:8189` on LAN, install [`nftables/voice-agent.nft`](../nftables/voice-agent.nft) and [`systemd/halo-voice-agent-firewall.service`](../systemd/halo-voice-agent-firewall.service) first).
+2. Keep `LISTEN_HOST=127.0.0.1` unless an allowlisted LAN Prometheus scraper needs `:8189/metrics`. If exposing `:8189` beyond loopback, install the nftables policy and system firewall unit first:
+
+```bash
+sudo install -d -m 755 /etc/home-voice-agent/nftables
+sudo install -m 644 nftables/voice-agent.nft /etc/home-voice-agent/nftables/voice-agent.nft
+# Edit /etc/home-voice-agent/nftables/voice-agent.nft to match your allowlisted scraper/bridge IPs
+sudo install -m 644 systemd/halo-voice-agent-firewall.service /etc/systemd/system/halo-voice-agent-firewall.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now halo-voice-agent-firewall.service
+```
 
 ---
 

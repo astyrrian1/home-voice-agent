@@ -1,7 +1,7 @@
 # Spec: `home-voice-agent` — V1 (Full-Duplex Halo AI + Native Loom)
 
 ## Objective
-Provide a 100% local, zero-cloud, full-duplex front-doorbell voice concierge running on **Halo AI** as a rootless Podman Quadlet and executing all model inference exclusively on **AMD HRX Loom (`loom-serve`)**:
+Provide a 100% local, zero-cloud, full-duplex front-doorbell voice concierge running on **Halo AI** as a rootless Podman Quadlet. The default backend targets **AMD HRX Loom (`loom-serve`)** over local OpenAI-compatible HTTP endpoints (with optional `INFERENCE_BACKEND=rocm` and `INFERENCE_BACKEND=openai_compat` backends):
 
 - **STT:** `ibm-granite/granite-speech-5.0-470m-turboctc` on Loom (`~22.8 ms` median wall latency, `0.011 RTF`, live on `127.0.0.1:13320`).
 - **Multimodal Vision + Chat LLM:** `google/gemma-4-E4B-it` on Loom (`127.0.0.1:13321`, `AtomicChat` Q8_0 speculative drafter `draft_depth=3`, `vision_encoder.loom`, and `X-Loom-Session` KV prefix reuse).

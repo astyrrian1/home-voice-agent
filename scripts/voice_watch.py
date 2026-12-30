@@ -10,6 +10,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 
@@ -23,9 +24,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Base URL of home-voice-agent (default: http://127.0.0.1:8189).",
     )
     parser.add_argument(
+        "--token-file",
+        default="",
+        help="Path to a file containing the Bearer EVENT_API_TOKEN (preferred over --token).",
+    )
+    parser.add_argument(
         "--token",
         default=os.environ.get("EVENT_API_TOKEN", ""),
-        help="Optional Bearer EVENT_API_TOKEN (defaults to EVENT_API_TOKEN env var).",
+        help=(
+            "Bearer EVENT_API_TOKEN (defaults to EVENT_API_TOKEN env var; WARNING: CLI args are "
+            "visible in ps process listings — prefer EVENT_API_TOKEN or --token-file)."
+        ),
     )
     parser.add_argument(
         "--recent",
@@ -99,9 +108,21 @@ def _build_stream_url(base_url: str, *, zone: str, session: str, replay: int) ->
     return f"{base_url.rstrip('/')}/v1/events/stream?{urllib.parse.urlencode(params)}"
 
 
+def _resolve_token(*, token: str, token_file: str) -> str:
+    clean_file = token_file.strip()
+    if clean_file:
+        return Path(clean_file).read_text(encoding="utf-8").strip()
+    return token.strip()
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    headers = _build_headers(args.token)
+    try:
+        resolved_token = _resolve_token(token=args.token, token_file=args.token_file)
+    except OSError as exc:
+        print(f"Failed to read --token-file: {exc}", file=sys.stderr)
+        return 1
+    headers = _build_headers(resolved_token)
     base = args.url.rstrip("/")
 
     try:

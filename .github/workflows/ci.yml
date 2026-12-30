@@ -42,6 +42,9 @@ jobs:
       - name: Run lint, format, mypy, config-check, and test suite
         run: make check
 
+      - name: Smoke-test wheel packaging
+        run: uv build --wheel --out-dir /tmp/wheelhouse && test -n "$(ls -1 /tmp/wheelhouse/home_voice_agent-*.whl)"
+
       - name: Verify compiled C++ WebRTC APM worker against /readyz suite
         env:
           AEC_WORKER_COMMAND: "build/doorbell-webrtc-apm-worker --engine native_webrtc_apm --stream-delay-ms {stream_delay_ms}"
