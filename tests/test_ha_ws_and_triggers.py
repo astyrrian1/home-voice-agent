@@ -1194,3 +1194,87 @@ def test_note_session_ended_arms_frigate_cooldown_without_blocking_button() -> N
     )
     assert decision is not None
     assert decision.kind == "start_session"
+
+
+def test_visitor_summary_push_uses_high_importance_channel_and_distinct_notify_tag() -> None:
+    """notify_occupants mobile push must buzz on a distinct _notify tag & channel even after live updates."""
+    posted: list[tuple[str, dict[str, Any]]] = []
+    owner_actions: list[tuple[str, str, str]] = []
+
+    def _handler(req: httpx.Request) -> httpx.Response:
+        posted.append((req.url.path, json.loads(req.content.decode("utf-8"))))
+        return httpx.Response(200, json=[])
+
+    async def _on_action(sid: str, verb: str, text: str) -> None:
+        owner_actions.append((sid, verb, text))
+
+    async def _run() -> None:
+        cfg = Settings(
+            passive_mode=False,
+            ha_token=SecretStr("tok"),
+            ha_mobile_notify_service="notify.mobile_app_primary_phone",
+            ha_signal_notify_service="",
+            ha_announce_media_player="",
+        )
+        ha = HomeAssistantBridge(
+            settings=cfg,
+            http_transport=httpx.MockTransport(_handler),
+            on_owner_action=_on_action,
+        )
+        ha.apply_state_snapshot([{"entity_id": cfg.ha_enabled_entity, "state": "on"}])
+
+        # Normal notify_occupants push
+        await ha.dispatch_visitor_summary(
+            session_id="sess-push-1",
+            notification=OccupantNotification(
+                visitor_name="Sam",
+                affiliation="UPS",
+                purpose="Delivering a package",
+                announcement="UPS is at the front door.",
+                urgent=False,
+            ),
+        )
+        # Urgent notify_occupants push
+        await ha.dispatch_visitor_summary(
+            session_id="sess-push-2",
+            notification=OccupantNotification(
+                visitor_name="Pat",
+                affiliation="Neighbor",
+                purpose="Reporting a water leak",
+                announcement="Neighbor at the door with an urgent issue.",
+                urgent=True,
+            ),
+        )
+        # Android REPLY action on the _notify tag must route back to the base session_id
+        await ha._handle_ws_event(
+            {
+                "event_type": "mobile_app_notification_action",
+                "data": {
+                    "action": "REPLY",
+                    "tag": "doorbell_ai_sess-push-1_notify",
+                    "reply_text": "Tell them I am coming right down.",
+                },
+            }
+        )
+        await asyncio.sleep(0.02)
+
+        assert len(posted) == 2
+        normal_data = posted[0][1]["data"]
+        assert normal_data["tag"] == "doorbell_ai_sess-push-1_notify"
+        assert normal_data["group"] == "doorbell_ai_sess-push-1"
+        assert normal_data["channel"] == "Doorbell Alerts"
+        assert normal_data["importance"] == "high"
+        assert normal_data["priority"] == "high"
+        assert normal_data.get("alert_once") is not True
+
+        urgent_data = posted[1][1]["data"]
+        assert urgent_data["tag"] == "doorbell_ai_sess-push-2_notify"
+        assert urgent_data["channel"] == "Doorbell Urgent"
+        assert urgent_data.get("alert_once") is not True
+
+        assert owner_actions == [
+            ("sess-push-1", "DOORBELL_AI_REPLY", "Tell them I am coming right down.")
+        ]
+        await ha.aclose()
+
+    asyncio.run(_run())

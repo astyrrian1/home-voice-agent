@@ -236,6 +236,7 @@ class HomeAssistantBridge:
         self._mobile_notify_lock = asyncio.Lock()
         self._closed_session_ids: deque[str] = deque(maxlen=64)
         self._snapshot_pinned_sessions: deque[str] = deque(maxlen=64)
+        self._notified_alert_sessions: deque[str] = deque(maxlen=64)
         self._stop_event = asyncio.Event()
 
     def _get_client(self) -> httpx.AsyncClient:
@@ -787,7 +788,7 @@ class HomeAssistantBridge:
                 tag = str(data.get("tag") or "").strip()
                 if not tag.startswith("doorbell_ai_") or not reply_text:
                     return
-                session_id = tag.removeprefix("doorbell_ai_").strip()
+                session_id = tag.removeprefix("doorbell_ai_").removesuffix("_notify").strip()
                 if not session_id:
                     return
                 self._schedule_callback(
@@ -857,12 +858,14 @@ class HomeAssistantBridge:
         *,
         tag_suffix: str = "",
         alert_once: bool = False,
+        channel: str = "Doorbell Alerts",
         actions: list[dict[str, str]] | None = None,
         image_url: str = "",
     ) -> dict[str, Any]:
         data: dict[str, Any] = {
             "tag": f"doorbell_ai_{session_id}{tag_suffix}",
             "group": f"doorbell_ai_{session_id}",
+            "channel": channel,
             "importance": "high",
             "ttl": 0,
             "priority": "high",
@@ -926,6 +929,8 @@ class HomeAssistantBridge:
             if not self._can_dispatch_notifications():
                 return
             clear_tags = [f"doorbell_ai_{session_id}"]
+            if session_id in self._notified_alert_sessions:
+                clear_tags.append(f"doorbell_ai_{session_id}_notify")
             if session_id in self._snapshot_pinned_sessions:
                 clear_tags.append(f"doorbell_ai_{session_id}_snap")
             await asyncio.gather(
@@ -1085,11 +1090,15 @@ class HomeAssistantBridge:
         mobile_msg = f"{summary_msg}\n\n{transcript_block}" if transcript_block else summary_msg
 
         image_url = self._camera_proxy_image_url()
+        alert_channel = "Doorbell Urgent" if notification.urgent else "Doorbell Alerts"
         mobile_payload = {
             "title": catalog.summary_title,
             "message": mobile_msg,
             "data": self._mobile_notify_data(
                 session_id,
+                tag_suffix="_notify",
+                alert_once=False,
+                channel=alert_channel,
                 actions=self._action_buttons(session_id),
                 image_url="" if transcript_block else image_url,
             ),
@@ -1105,6 +1114,8 @@ class HomeAssistantBridge:
                         catalog=catalog,
                         image_url=image_url,
                     )
+                if session_id not in self._notified_alert_sessions:
+                    self._notified_alert_sessions.append(session_id)
                 await self._broadcast_mobile_notify(mobile_payload)
 
         tasks: list[Coroutine[Any, Any, Any]] = [_send_mobile_summary()]
