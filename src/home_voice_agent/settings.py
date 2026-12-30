@@ -2,14 +2,113 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
+import yaml
 from pydantic import Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 from .prompts import DEFAULT_PROMPTS_DIR, load_prompt_catalog
 
 LOGGER = logging.getLogger(__name__)
+
+_FORBIDDEN_PROFILE_SECRET_KEYS: frozenset[str] = frozenset(
+    {
+        "ha_token",
+        "mqtt_password",
+        "frigate_mqtt_password",
+        "event_api_token",
+        "inference_api_key",
+        "webhook_token",
+        "onvif_password",
+    }
+)
+
+
+def _extract_overlay_dir(data: dict[str, Any]) -> Path | None:
+    for key in ("overlay_dir", "VOICE_AGENT_OVERLAY_DIR"):
+        raw = data.get(key)
+        if isinstance(raw, Path):
+            return raw.expanduser()
+        if isinstance(raw, str) and raw.strip():
+            return Path(raw.strip()).expanduser()
+    return None
+
+
+def _load_profile_yaml(overlay_dir: Path, settings_cls: type[BaseSettings]) -> dict[str, Any]:
+    profile_path = overlay_dir / "profile.yaml"
+    if not profile_path.is_file():
+        return {}
+    try:
+        raw_doc = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"Invalid YAML in {profile_path}: {exc}") from exc
+    if raw_doc is None:
+        return {}
+    if not isinstance(raw_doc, dict):
+        raise ValueError(f"Overlay profile {profile_path} must be a YAML mapping")
+
+    alias_to_field: dict[str, str] = {}
+    for field_name, field_info in settings_cls.model_fields.items():
+        alias_to_field[field_name.lower()] = field_name
+        val_alias = field_info.validation_alias
+        if isinstance(val_alias, str):
+            alias_to_field[val_alias.lower()] = field_name
+
+    forbidden_found: list[str] = []
+    for raw_key in raw_doc:
+        key_lower = str(raw_key).strip().lower()
+        canonical = alias_to_field.get(key_lower, key_lower)
+        if key_lower in _FORBIDDEN_PROFILE_SECRET_KEYS or (
+            canonical in _FORBIDDEN_PROFILE_SECRET_KEYS
+        ):
+            forbidden_found.append(str(raw_key))
+    if forbidden_found:
+        names = ", ".join(sorted(forbidden_found))
+        raise ValueError(
+            f"Secret key(s) are forbidden in {profile_path}: {names}. "
+            "Supply secrets via environment variables or a secret .env file instead."
+        )
+
+    parsed: dict[str, Any] = {}
+    for raw_key, value in raw_doc.items():
+        key_lower = str(raw_key).strip().lower()
+        mapped_field = alias_to_field.get(key_lower)
+        if mapped_field is None or mapped_field == "overlay_dir":
+            continue
+        parsed[mapped_field] = value
+    return parsed
+
+
+class _ProfileYamlSettingsSource(PydanticBaseSettingsSource):
+    """Load non-secret defaults from <VOICE_AGENT_OVERLAY_DIR>/profile.yaml below env/.env."""
+
+    def __init__(
+        self,
+        settings_cls: type[BaseSettings],
+        *,
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+    ) -> None:
+        super().__init__(settings_cls)
+        self._init_settings = init_settings
+        self._env_settings = env_settings
+        self._dotenv_settings = dotenv_settings
+
+    def get_field_value(self, field: Any, field_name: str) -> tuple[Any, str, bool]:
+        del field, field_name
+        return None, "", False
+
+    def __call__(self) -> dict[str, Any]:
+        overlay_dir: Path | None = None
+        for source in (self._init_settings, self._env_settings, self._dotenv_settings):
+            overlay_dir = _extract_overlay_dir(source())
+            if overlay_dir is not None:
+                break
+        if overlay_dir is None:
+            return {}
+        return _load_profile_yaml(overlay_dir, self.settings_cls)
 
 
 def _resolve_default_lock_path() -> Path:
@@ -58,6 +157,7 @@ class Settings(BaseSettings):
     tts_model: str = Field(default="kokoro", validation_alias="TTS_MODEL")
     tts_voice: str = Field(default="af_heart", validation_alias="TTS_VOICE")
     inference_api_key: SecretStr | None = Field(default=None, validation_alias="INFERENCE_API_KEY")
+    overlay_dir: Path | None = Field(default=None, validation_alias="VOICE_AGENT_OVERLAY_DIR")
     prompts_dir: Path = Field(default=DEFAULT_PROMPTS_DIR, validation_alias="PROMPTS_DIR")
     local_prompts_dir: Path | None = Field(default=None, validation_alias="LOCAL_PROMPTS_DIR")
     system_prompt_path: Path | None = Field(default=None, validation_alias="SYSTEM_PROMPT_PATH")
@@ -71,7 +171,13 @@ class Settings(BaseSettings):
     loom_tts_model: str = Field(default="", validation_alias="LOOM_TTS_MODEL")
     loom_tts_voice: str = Field(default="aiden", validation_alias="LOOM_TTS_VOICE")
     loom_tts_speed: float = Field(default=1.0, ge=0.5, le=2.0, validation_alias="LOOM_TTS_SPEED")
+    loom_tts_atempo: float = Field(
+        default=1.0, ge=0.75, le=1.50, validation_alias="LOOM_TTS_ATEMPO"
+    )
     loom_tts_instructions: str = Field(default="", validation_alias="LOOM_TTS_INSTRUCTIONS")
+    loom_tts_supports_instructions: bool = Field(
+        default=True, validation_alias="LOOM_TTS_SUPPORTS_INSTRUCTIONS"
+    )
     loom_tts_pronunciations: dict[str, str] = Field(
         default_factory=dict, validation_alias="LOOM_TTS_PRONUNCIATIONS"
     )
@@ -308,6 +414,48 @@ class Settings(BaseSettings):
                 return "homeassistant"
             return clean
         return value
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        profile_source = _ProfileYamlSettingsSource(
+            settings_cls,
+            init_settings=init_settings,
+            env_settings=env_settings,
+            dotenv_settings=dotenv_settings,
+        )
+        return (
+            init_settings,
+            env_settings,
+            dotenv_settings,
+            profile_source,
+            file_secret_settings,
+        )
+
+    @model_validator(mode="after")
+    def _apply_overlay_autodiscovery(self) -> Settings:
+        if self.overlay_dir is not None:
+            resolved_overlay = self.overlay_dir.expanduser()
+            if self.zones_config_path is None:
+                candidate_zones = resolved_overlay / "zones.yaml"
+                if candidate_zones.is_file():
+                    self.zones_config_path = candidate_zones
+            if self.local_prompts_dir is None:
+                candidate_prompts = resolved_overlay / "prompts"
+                if candidate_prompts.is_dir():
+                    self.local_prompts_dir = candidate_prompts
+                elif resolved_overlay.is_dir() and (
+                    (resolved_overlay / "utterances.toml").is_file()
+                    or any(not p.name.startswith(".") for p in resolved_overlay.glob("*.md"))
+                ):
+                    self.local_prompts_dir = resolved_overlay
+        return self
 
     @model_validator(mode="after")
     def _warn_speculative_eou_pause(self) -> Settings:

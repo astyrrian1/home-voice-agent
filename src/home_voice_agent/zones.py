@@ -41,6 +41,10 @@ class VoiceZoneConfig:
     ha_camera_entity: str | None = None
     notification_prefix: str | None = None
     prompt_overlay_path: Path | None = None
+    tts_voice: str | None = None
+    tts_instructions: str | None = None
+    tts_atempo: float | None = None
+    tts_supports_instructions: bool | None = None
 
     def __post_init__(self) -> None:
         if not ZONE_ID_PATTERN.fullmatch(self.zone_id):
@@ -68,6 +72,11 @@ class VoiceZoneConfig:
             raise ValueError(
                 f"Zone {self.zone_id!r} post_playback_echo_tail_ms must be within [0, 2500], "
                 f"got {self.post_playback_echo_tail_ms}"
+            )
+        if self.tts_atempo is not None and not (0.75 <= float(self.tts_atempo) <= 1.50):
+            raise ValueError(
+                f"Zone {self.zone_id!r} tts_atempo must be within [0.75, 1.50], "
+                f"got {self.tts_atempo}"
             )
 
     def to_public_dict(self, *, active: bool = False) -> dict[str, Any]:
@@ -158,6 +167,28 @@ def _parse_int(raw: object, *, default: int, field_name: str, zone_id: str) -> i
         if re.fullmatch(r"[+-]?\d+", clean):
             return int(clean)
     raise ValueError(f"Zone {zone_id!r} field {field_name!r} must be an integer")
+
+
+def _parse_optional_float(raw: object, *, field_name: str, zone_id: str) -> float | None:
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        raise ValueError(f"Zone {zone_id!r} field {field_name!r} must be a number")
+    try:
+        value = float(raw) if isinstance(raw, (int, float, str)) else float("nan")
+    except ValueError as exc:
+        raise ValueError(f"Zone {zone_id!r} field {field_name!r} must be a number") from exc
+    if value != value or value in {float("inf"), float("-inf")}:
+        raise ValueError(f"Zone {zone_id!r} field {field_name!r} must be a finite number")
+    return value
+
+
+def _parse_optional_bool(raw: object, *, field_name: str, zone_id: str) -> bool | None:
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        return raw
+    raise ValueError(f"Zone {zone_id!r} field {field_name!r} must be a boolean")
 
 
 def load_zones_config(settings: Settings) -> tuple[VoiceZoneConfig, ...]:
@@ -287,6 +318,18 @@ def load_zones_config(settings: Settings) -> tuple[VoiceZoneConfig, ...]:
                 ha_camera_entity=_optional_str(entry.get("ha_camera_entity")),
                 notification_prefix=_optional_str(entry.get("notification_prefix")),
                 prompt_overlay_path=overlay_path,
+                tts_voice=_optional_str(entry.get("tts_voice")),
+                tts_instructions=_optional_str(entry.get("tts_instructions")),
+                tts_atempo=_parse_optional_float(
+                    entry.get("tts_atempo"),
+                    field_name="tts_atempo",
+                    zone_id=zone_id,
+                ),
+                tts_supports_instructions=_parse_optional_bool(
+                    entry.get("tts_supports_instructions"),
+                    field_name="tts_supports_instructions",
+                    zone_id=zone_id,
+                ),
             )
         )
     return tuple(zones)

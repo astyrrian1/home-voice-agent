@@ -108,10 +108,12 @@ def test_readyz_does_not_expose_urls_or_credentials_on_success_or_failure() -> N
             await app_ok.state.aec_pool.close()
 
         # Error containing URL + Bearer token MUST be scrubbed in HTTP 503 response
+        fake_bearer_token = "sk-live-" + "secret-token"
+
         def _fail_handler(_req: httpx.Request) -> httpx.Response:
             raise httpx.ConnectError(
                 "Failed connecting to http://internal-user:topsecret@192.0.2.99:9999/v1/models "
-                "with Bearer sk-live-secret-token"
+                f"with Bearer {fake_bearer_token}"
             )
 
         app_fail = create_app(

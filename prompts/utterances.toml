@@ -19,6 +19,7 @@ timeout_goodbye_cue = "[Event: Session ending ({reason}). Speak a brief, warm cl
 door_open_goodbye_cue = "[Event: The front door just opened—someone from the household is stepping out to greet the visitor in person. Gently wind down and exit the conversation in one brief, warm sentence that naturally references what you were just talking about, without calling tools.]"
 
 [notifications]
+signal_prefix = "[Front Door]"
 doorbell_rang_title = "Front Door — Doorbell Rang"
 doorbell_rang_body = "Someone rang the doorbell. Greeting them now."
 visitor_detected_title = "Front Door — Visitor at Door"
@@ -26,3 +27,7 @@ visitor_detected_body = "Someone is at the front door. Greeting them now."
 summary_title = "Front Door Concierge"
 live_reply_title = "Front Door Concierge — Live Reply"
 ended_title = "Front Door Concierge (Ended)"
+
+[announce_tones]
+firm = "Speak in a deep, calm, authoritative voice — firm and unmistakable, never yelling."
+friendly = "Speak warmly, cheerfully, and briskly like a welcoming host."

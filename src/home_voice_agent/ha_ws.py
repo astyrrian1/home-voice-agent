@@ -237,6 +237,7 @@ class HomeAssistantBridge:
         self._closed_session_ids: deque[str] = deque(maxlen=64)
         self._snapshot_pinned_sessions: deque[str] = deque(maxlen=64)
         self._notified_alert_sessions: deque[str] = deque(maxlen=64)
+        self._notified_alert_summaries: dict[str, tuple[str, str]] = {}
         self._stop_event = asyncio.Event()
 
     def _get_client(self) -> httpx.AsyncClient:
@@ -1036,6 +1037,36 @@ class HomeAssistantBridge:
                     "data": data,
                 }
             )
+            if session_ended and session_id in self._notified_alert_sessions:
+                _orig_title, orig_msg = self._notified_alert_summaries.get(
+                    session_id,
+                    (catalog.summary_title, ended_summary.strip() or joined),
+                )
+                notify_data = self._mobile_notify_data(
+                    session_id,
+                    tag_suffix="_notify",
+                    alert_once=True,
+                    actions=[],
+                    image_url="" if "\n\n" in orig_msg else image_url,
+                )
+                await self._broadcast_mobile_notify(
+                    {
+                        "title": catalog.ended_title,
+                        "message": orig_msg,
+                        "data": notify_data,
+                    }
+                )
+
+    def _remember_notified_alert(self, session_id: str, title: str, message: str) -> None:
+        if session_id not in self._notified_alert_sessions:
+            if (
+                self._notified_alert_sessions.maxlen is not None
+                and len(self._notified_alert_sessions) >= self._notified_alert_sessions.maxlen
+            ):
+                evicted = self._notified_alert_sessions.popleft()
+                self._notified_alert_summaries.pop(evicted, None)
+            self._notified_alert_sessions.append(session_id)
+        self._notified_alert_summaries[session_id] = (title, message)
 
     async def _pin_snapshot_if_needed(
         self,
@@ -1114,16 +1145,18 @@ class HomeAssistantBridge:
                         catalog=catalog,
                         image_url=image_url,
                     )
-                if session_id not in self._notified_alert_sessions:
-                    self._notified_alert_sessions.append(session_id)
+                self._remember_notified_alert(session_id, catalog.summary_title, mobile_msg)
                 await self._broadcast_mobile_notify(mobile_payload)
 
         tasks: list[Coroutine[Any, Any, Any]] = [_send_mobile_summary()]
         if self.settings.ha_signal_notify_service:
+            signal_message = (
+                f"{catalog.signal_prefix} {summary_msg}" if catalog.signal_prefix else summary_msg
+            )
             tasks.append(
                 self._call_service_bounded(
                     self.settings.ha_signal_notify_service,
-                    {"message": f"[Front Door] {summary_msg}"},
+                    {"message": signal_message},
                 )
             )
         safe_announcement = sanitize_indoor_announcement(notification.announcement)

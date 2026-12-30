@@ -4,6 +4,7 @@ import asyncio
 import math
 import struct
 from collections.abc import AsyncIterator
+from typing import Any
 
 OUTPUT_SAMPLE_RATE = 24000
 CAPTURE_SAMPLE_RATE = 16000
@@ -76,3 +77,82 @@ async def iter_exact_pcm_chunks(
         if not chunk:
             break
         yield chunk
+
+
+class Pcm24kTempoFilter:
+    """Streaming pitch-preserving tempo filter for 24 kHz mono s16 PCM using PyAV atempo."""
+
+    def __init__(self, tempo: float) -> None:
+        parsed_tempo = float(tempo)
+        if not math.isfinite(parsed_tempo) or not (0.5 <= parsed_tempo <= 100.0):
+            raise ValueError(f"tempo must be finite and in [0.5, 100.0], got {tempo!r}")
+        self.tempo = parsed_tempo
+        self._passthrough = abs(self.tempo - 1.0) <= 1e-3
+        self._carry = bytearray()
+        self._pts = 0
+        self._flushed = False
+        self._av: Any = None
+        self._graph: Any = None
+
+    def _ensure_graph(self) -> tuple[Any, Any]:
+        if self._graph is None:
+            import av
+            from av.filter import Graph
+
+            graph = Graph()
+            src = graph.add_abuffer(
+                format="s16",
+                sample_rate=OUTPUT_SAMPLE_RATE,
+                layout="mono",
+            )
+            atempo = graph.add("atempo", f"{self.tempo:.4f}")
+            sink = graph.add("abuffersink")
+            src.link_to(atempo)
+            atempo.link_to(sink)
+            graph.configure()
+            self._av = av
+            self._graph = graph
+        return self._av, self._graph
+
+    def _drain(self, av_mod: Any, graph: Any) -> bytes:
+        out = bytearray()
+        while True:
+            try:
+                frame = graph.pull()
+            except (av_mod.BlockingIOError, av_mod.EOFError):
+                break
+            sample_bytes = int(frame.samples) * 2
+            if sample_bytes > 0:
+                out.extend(bytes(frame.planes[0])[:sample_bytes])
+        return bytes(out)
+
+    def push(self, pcm: bytes) -> bytes:
+        if self._passthrough:
+            return pcm
+        if not pcm or self._flushed:
+            return b""
+        self._carry.extend(pcm)
+        even_len = len(self._carry) - (len(self._carry) % 2)
+        if even_len <= 0:
+            return b""
+        aligned = bytes(self._carry[:even_len])
+        del self._carry[:even_len]
+        n_samples = even_len // 2
+        av_mod, graph = self._ensure_graph()
+        frame = av_mod.AudioFrame(format="s16", layout="mono", samples=n_samples)
+        frame.sample_rate = OUTPUT_SAMPLE_RATE
+        frame.pts = self._pts
+        frame.planes[0].update(aligned)
+        self._pts += n_samples
+        graph.push(frame)
+        return self._drain(av_mod, graph)
+
+    def flush(self) -> bytes:
+        if self._passthrough or self._flushed or self._graph is None:
+            self._flushed = True
+            self._carry.clear()
+            return b""
+        self._flushed = True
+        self._carry.clear()
+        self._graph.push(None)
+        return self._drain(self._av, self._graph)

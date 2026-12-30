@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -124,6 +124,8 @@ class PromptCatalog:
     summary_title: str = "Front Door Concierge"
     live_reply_title: str = "Front Door Concierge — Live Reply"
     ended_title: str = "Front Door Concierge (Ended)"
+    signal_prefix: str = "[Front Door]"
+    announce_tone_instructions: dict[str, str] = field(default_factory=dict)
 
     def render_system_prompt(self, *, door_state: str) -> str:
         sections = [self.system_prompt_template, *self.personal_prompt_fragments]
@@ -190,6 +192,17 @@ def _load_cached_catalog(
         **(base_toml.get("notifications") or {}),
         **(local_toml.get("notifications") or {}),
     }
+    raw_tones_cfg = {
+        **(base_toml.get("announce_tones") or {}),
+        **(local_toml.get("announce_tones") or {}),
+    }
+    announce_tone_instructions = {
+        str(k).strip().lower(): str(v).strip()
+        for k, v in raw_tones_cfg.items()
+        if str(k).strip() and str(v).strip()
+    }
+    raw_signal_prefix = notifications_cfg.get("signal_prefix")
+    signal_prefix = "[Front Door]" if raw_signal_prefix is None else str(raw_signal_prefix).strip()
 
     return PromptCatalog(
         system_prompt_template=system_template,
@@ -224,6 +237,8 @@ def _load_cached_catalog(
         ended_title=str(
             notifications_cfg.get("ended_title") or "Front Door Concierge (Ended)"
         ).strip(),
+        signal_prefix=signal_prefix,
+        announce_tone_instructions=announce_tone_instructions,
     )
 
 

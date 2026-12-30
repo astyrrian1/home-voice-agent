@@ -39,6 +39,9 @@ jobs:
       - name: Sync locked dependencies
         run: uv sync --locked --extra dev --python /usr/local/bin/python3
 
+      - name: Check public repository hygiene
+        run: python scripts/check_public_hygiene.py
+
       - name: Run lint, format, mypy, config-check, and test suite
         run: make check
 

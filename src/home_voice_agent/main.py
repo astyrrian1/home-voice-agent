@@ -29,6 +29,7 @@ from .loom_engine import (
     _normalize_openai_base_url,
 )
 from .loom_lock import LoomProvenanceError, load_loom_lock, verify_live_loom_models
+from .loom_text import MAX_TONE_INSTRUCTION_CHARS
 from .metrics import AgentMetrics
 from .observability import EventBus, _scrub_string
 from .orchestrator import DoorbellOrchestrator
@@ -203,7 +204,12 @@ class AnnounceEventRequest(BaseModel):
     )
     tone: Literal["friendly", "firm", "neutral"] = Field(
         default="neutral",
-        description="Speaking tone when mode is 'styled'.",
+        description="Speaking tone when mode is 'styled' (also maps to TTS style instructions when explicit instructions are empty).",
+    )
+    instructions: str = Field(
+        default="",
+        max_length=MAX_TONE_INSTRUCTION_CHARS,
+        description="Optional explicit TTS speaking-style instructions override (e.g. for Qwen3-TTS).",
     )
     include_snapshot: bool = Field(
         default=False,
@@ -841,6 +847,7 @@ def create_app(
                 text=body.text,
                 directive=body.directive,
                 tone=body.tone,
+                instructions=body.instructions,
                 include_snapshot=body.include_snapshot,
                 if_busy=body.if_busy,
                 context=body.context,

@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 
+from .dsp import Pcm24kTempoFilter
 from .loom_engine import (
     TTS_STREAM_CHUNK_BYTES,
     LoomConversationEngine,
@@ -17,7 +18,13 @@ from .loom_engine import (
     LoomTurnResult,
     _encode_pcm_multipart,
 )
-from .loom_text import clean_stt_transcript, normalize_and_pad_stt_pcm16_16k, sanitize_tts_text
+from .loom_text import (
+    clean_stt_transcript,
+    extract_inline_tone_cue,
+    normalize_and_pad_stt_pcm16_16k,
+    sanitize_tts_instructions,
+    sanitize_tts_text,
+)
 from .metrics import AgentMetrics
 from .prompts import CONCIERGE_TOOLS, build_system_prompt, load_prompt_catalog
 from .rocm_lock import RocmLockfile
@@ -215,18 +222,43 @@ class RocmConversationEngine(LoomConversationEngine):
         is_cancelled: Callable[[], bool],
         on_tts_pcm24k: Callable[[bytes, int], Any],
         on_tts_clause_start: Callable[[str, int], None] | None = None,
+        instructions_override: str | None = None,
+        voice_override: str | None = None,
+        atempo_override: float | None = None,
+        supports_instructions_override: bool | None = None,
     ) -> bool:
         cleaned = sanitize_tts_text(text)
         if not cleaned or is_cancelled():
             return False
         if on_tts_clause_start is not None:
             on_tts_clause_start(cleaned, generation_id)
+        voice = (voice_override or "").strip() or self.settings.loom_tts_voice
         payload: dict[str, Any] = {
             "model": self.tts_model_id,
             "input": cleaned,
-            "voice": self.settings.loom_tts_voice,
+            "voice": voice,
             "response_format": "pcm",
         }
+        supports_instructions = (
+            self.settings.loom_tts_supports_instructions
+            if supports_instructions_override is None
+            else supports_instructions_override
+        )
+        if supports_instructions:
+            override_clean = sanitize_tts_instructions(instructions_override or "")
+            instructions = override_clean or sanitize_tts_instructions(
+                self.settings.loom_tts_instructions
+            )
+            if instructions:
+                payload["instructions"] = instructions
+
+        effective_atempo = (
+            self.settings.loom_tts_atempo if atempo_override is None else atempo_override
+        )
+        use_atempo = (
+            abs(effective_atempo - 1.0) > 1e-3 and "kokoro" not in self.tts_model_id.lower()
+        )
+        tempo_filter = Pcm24kTempoFilter(effective_atempo) if use_atempo else None
 
         client = self._get_client()
         carry = bytearray()
@@ -241,11 +273,24 @@ class RocmConversationEngine(LoomConversationEngine):
                     return False
                 if not chunk:
                     continue
-                carry.extend(chunk)
+                if tempo_filter is not None:
+                    filtered = tempo_filter.push(chunk)
+                    if filtered:
+                        carry.extend(filtered)
+                else:
+                    carry.extend(chunk)
                 even_len = len(carry) - (len(carry) % 2)
                 if even_len > 0:
                     on_tts_pcm24k(bytes(carry[:even_len]), generation_id)
                     del carry[:even_len]
+        if tempo_filter is not None and not is_cancelled():
+            flushed = tempo_filter.flush()
+            if flushed:
+                carry.extend(flushed)
+            even_len = len(carry) - (len(carry) % 2)
+            if even_len > 0 and not is_cancelled():
+                on_tts_pcm24k(bytes(carry[:even_len]), generation_id)
+                del carry[:even_len]
         return not is_cancelled()
 
     async def _run_single_llm_stream(
@@ -259,6 +304,7 @@ class RocmConversationEngine(LoomConversationEngine):
         is_cancelled: Callable[[], bool],
         deliver_pcm: Callable[[bytes, int], None],
         on_tts_clause_start: Callable[[str, int], None] | None,
+        tone_state: dict[str, str] | None = None,
     ) -> tuple[str, str, dict[int, dict[str, str]], float | None, int | None, bool]:
         from .loom_text import extract_ready_clause
 
@@ -266,6 +312,7 @@ class RocmConversationEngine(LoomConversationEngine):
         clause_buf = ""
         emitted_any_clause = False
         tool_accum: dict[int, dict[str, str]] = {}
+        active_tone = tone_state if tone_state is not None else {"cue": ""}
         client = self._get_client()
         adapted_messages = _normalize_messages_for_llamacpp(ctx.messages)
 
@@ -282,6 +329,10 @@ class RocmConversationEngine(LoomConversationEngine):
                     is_cancelled=is_cancelled,
                     on_tts_pcm24k=deliver_pcm,
                     on_tts_clause_start=on_tts_clause_start,
+                    instructions_override=(active_tone["cue"] or ctx.tts_instructions or None),
+                    voice_override=(ctx.tts_voice or None),
+                    atempo_override=ctx.tts_atempo,
+                    supports_instructions_override=ctx.tts_supports_instructions,
                 )
                 if not ok and is_cancelled():
                     return False
@@ -347,6 +398,17 @@ class RocmConversationEngine(LoomConversationEngine):
                     if isinstance(content_piece, str) and content_piece:
                         full_parts.append(content_piece)
                         clause_buf += content_piece
+                        if "[" in clause_buf and "]" in clause_buf:
+                            raw_had_trailing_ws = clause_buf[-1:].isspace()
+                            stripped_buf, found_cue = extract_inline_tone_cue(clause_buf)
+                            if found_cue and not active_tone["cue"]:
+                                active_tone["cue"] = found_cue
+                            if stripped_buf != clause_buf:
+                                clause_buf = (
+                                    f"{stripped_buf} "
+                                    if (stripped_buf and raw_had_trailing_ws)
+                                    else stripped_buf
+                                )
                         while True:
                             clause, clause_buf = extract_ready_clause(
                                 clause_buf,

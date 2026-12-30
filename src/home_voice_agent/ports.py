@@ -214,6 +214,10 @@ class VoiceEngine(Protocol):
         is_cancelled: Callable[[], bool],
         on_tts_pcm24k: Callable[[bytes, int], Any],
         on_tts_clause_start: Callable[[str, int], None] | None = None,
+        instructions_override: str | None = None,
+        voice_override: str | None = None,
+        atempo_override: float | None = None,
+        supports_instructions_override: bool | None = None,
     ) -> bool: ...
 
     async def run_live_vision_greeting(

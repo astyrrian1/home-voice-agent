@@ -294,16 +294,21 @@ def test_button_ring_copy_and_non_silent_end_strips_dead_actions_without_clearin
 
             await orch.stop_active_session(reason="concierge_concluded")
             await asyncio.sleep(0.05)
-            assert len(posted_notifications) == 3
-            ended_summary = posted_notifications[2]
-            assert ended_summary["title"] == "Front Door Concierge (Ended)"
-            assert ended_summary["message"] == "Jamie / UPS: Signature required parcel"
-            assert ended_summary["data"]["alert_once"] is True
-            assert ended_summary["data"]["actions"] == []
-            assert (
-                ended_summary["data"]["image"]
-                == "/api/camera_proxy/camera.front_doorbell_mainstream"
-            )
+            assert len(posted_notifications) == 4
+            ended_by_tag = {n["data"]["tag"]: n for n in posted_notifications[2:]}
+            assert set(ended_by_tag) == {
+                f"doorbell_ai_{sid1}",
+                f"doorbell_ai_{sid1}_notify",
+            }
+            for tag_name, ended_card in ended_by_tag.items():
+                assert ended_card["title"] == "Front Door Concierge (Ended)", tag_name
+                assert ended_card["message"] == "Jamie / UPS: Signature required parcel", tag_name
+                assert ended_card["data"]["alert_once"] is True, tag_name
+                assert ended_card["data"]["actions"] == [], tag_name
+                assert (
+                    ended_card["data"]["image"]
+                    == "/api/camera_proxy/camera.front_doorbell_mainstream"
+                ), tag_name
 
             # Part B: Visitor speaks briefly without notify_occupants -> ends cleanly with transcript, no stuck "Greeting them now"
             posted_notifications.clear()

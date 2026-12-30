@@ -27,6 +27,7 @@ from .loom_engine import (
     compute_adaptive_tts_hold,
     sanitize_tts_text,
 )
+from .loom_text import sanitize_tts_instructions
 from .metrics import AgentMetrics
 from .observability import EventBus
 from .ports import HomePlatform, MediaTransport, VoiceEngine
@@ -38,6 +39,11 @@ from .vad import SpeechProbabilityGate, try_create_silero_vad_gate
 from .zones import DEFAULT_ZONE_ID, VoiceZoneConfig, load_zones_config
 
 LOGGER = logging.getLogger(__name__)
+
+_ANNOUNCE_TONE_INSTRUCTIONS: dict[str, str] = {
+    "firm": "Speak in a deep, calm, authoritative voice — firm and unmistakable, never yelling.",
+    "friendly": "Speak warmly, cheerfully, and briskly like a welcoming host.",
+}
 
 
 @dataclass(frozen=True)
@@ -590,6 +596,7 @@ class DoorbellOrchestrator:
         text: str | None = None,
         directive: str | None = None,
         tone: str = "neutral",
+        instructions: str = "",
         include_snapshot: bool = False,
         if_busy: str = "skip",
         context: str = "",
@@ -726,11 +733,25 @@ class DoorbellOrchestrator:
                         announce_id=announce_id,
                         detail="talk_drain_unavailable" if not talk_ok else "cancelled",
                     )
+                catalog = load_prompt_catalog(settings=self.settings)
+                tone_key = tone.strip().lower()
+                tone_instructions = catalog.announce_tone_instructions.get(
+                    tone_key
+                ) or _ANNOUNCE_TONE_INSTRUCTIONS.get(tone_key)
+                clean_instructions = sanitize_tts_instructions(instructions)
+                zone_instructions = sanitize_tts_instructions(zone.tts_instructions or "")
+                instructions_override: str | None = (
+                    clean_instructions or tone_instructions or zone_instructions or None
+                )
                 ok = await self.loom.stream_tts_clause(
                     spoken_text,
                     generation_id=1,
                     is_cancelled=_is_cancelled,
                     on_tts_pcm24k=lambda chunk, g: queue.enqueue_pcm24k(chunk, generation_id=g),
+                    instructions_override=instructions_override,
+                    voice_override=(zone.tts_voice or None),
+                    atempo_override=zone.tts_atempo,
+                    supports_instructions_override=zone.tts_supports_instructions,
                 )
                 if not ok or _is_cancelled():
                     return AnnounceResult(
@@ -931,6 +952,10 @@ class DoorbellOrchestrator:
                 on_tts_pcm24k=lambda chunk, g: session.speaker_queue.enqueue_pcm24k(
                     chunk, generation_id=g
                 ),
+                instructions_override=(session.zone.tts_instructions or None),
+                voice_override=(session.zone.tts_voice or None),
+                atempo_override=session.zone.tts_atempo,
+                supports_instructions_override=session.zone.tts_supports_instructions,
             )
             if ok:
                 session.speaker_queue.flush_generation_tail(generation_id=generation_id)
@@ -1251,6 +1276,10 @@ class DoorbellOrchestrator:
             session_id=session_id,
             zone_id=zone.zone_id,
             prompt_overlay_text=self._load_zone_prompt_overlay(zone),
+            tts_voice=zone.tts_voice or "",
+            tts_instructions=sanitize_tts_instructions(zone.tts_instructions or ""),
+            tts_atempo=zone.tts_atempo,
+            tts_supports_instructions=zone.tts_supports_instructions,
             occupants_home_count=self.ha.occupants_home_count,
             door_state="closed",
             trigger_reason=trigger_reason,
@@ -1539,6 +1568,10 @@ class DoorbellOrchestrator:
                     self._active is not session or session.barge_in.generation_id != gen_id
                 ),
                 on_tts_pcm24k=_collect_and_enqueue,
+                instructions_override=(session.zone.tts_instructions or None),
+                voice_override=(session.zone.tts_voice or None),
+                atempo_override=session.zone.tts_atempo,
+                supports_instructions_override=session.zone.tts_supports_instructions,
             )
             session.speaker_queue.flush_generation_tail(generation_id=gen_id)
             # Self-heal greeting cache from the first completed live greeting synthesis
@@ -2067,6 +2100,10 @@ class DoorbellOrchestrator:
                     on_tts_pcm24k=lambda chunk, g: session.speaker_queue.enqueue_pcm24k(
                         chunk, generation_id=g
                     ),
+                    instructions_override=(session.zone.tts_instructions or None),
+                    voice_override=(session.zone.tts_voice or None),
+                    atempo_override=session.zone.tts_atempo,
+                    supports_instructions_override=session.zone.tts_supports_instructions,
                 )
                 if ok:
                     if (

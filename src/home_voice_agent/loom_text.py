@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 
 MAX_TTS_CHARS = 1200
+MAX_TONE_INSTRUCTION_CHARS = 120
 QWEN_BLOCK2_GATE_FRAMES = (
     33  # Block 1 is fixed at 8 codec frames (<=32 20ms frames) on both 0.6B and 1.7B
 )
@@ -33,6 +34,15 @@ _PYTHONIC_TOOL_CALL_RE = re.compile(
     re.DOTALL,
 )
 _BARE_TOOL_NAME_RE = re.compile(r"\b(?:stay_silent|end_session|notify_occupants)\b")
+_INLINE_TONE_TAG_RE = re.compile(
+    r"\[\s*tone\s*:\s*((?:[^\[\]]|\[[^\[\]]*\])*?)\s*\]",
+    re.IGNORECASE,
+)
+_UNCLOSED_TONE_TAG_RE = re.compile(r"\[\s*tone\s*:.*$", re.IGNORECASE | re.DOTALL)
+_INCOMPLETE_TONE_TAG_RE = re.compile(
+    r"\[\s*(?:t(?:o(?:n(?:e(?:\s*(?::[^\]]{0,136})?)?)?)?)?)?$",
+    re.IGNORECASE,
+)
 _INLINE_TOOL_MARKERS = (
     "notify_occupants",
     "end_session",
@@ -92,8 +102,51 @@ def clean_stt_transcript(raw_text: str) -> str:
     return cleaned
 
 
+def sanitize_tts_instructions(raw: str) -> str:
+    """Strip control tokens, collapse whitespace, and cap TTS style instructions."""
+    if not raw:
+        return ""
+    cleaned = _strip_control_tokens(raw)
+    cleaned = " ".join(cleaned.split()).strip()
+    return cleaned[:MAX_TONE_INSTRUCTION_CHARS]
+
+
+def extract_inline_tone_cue(raw_text: str, *, strip_unclosed: bool = False) -> tuple[str, str]:
+    """Extract an optional [tone: ...] cue (case-insensitive, max 120 chars) and strip all such tags."""
+    if not raw_text or "[" not in raw_text:
+        return raw_text, ""
+    first_cue = ""
+
+    def _capture_and_strip(match: re.Match[str]) -> str:
+        nonlocal first_cue
+        if not first_cue:
+            candidate = sanitize_tts_instructions(match.group(1))
+            if candidate:
+                first_cue = candidate
+        return " "
+
+    stripped, count = _INLINE_TONE_TAG_RE.subn(_capture_and_strip, raw_text)
+    unclosed_count = 0
+    if strip_unclosed and "[" in stripped:
+
+        def _capture_unclosed(match: re.Match[str]) -> str:
+            nonlocal first_cue
+            if not first_cue:
+                _, _, tail = match.group(0).partition(":")
+                candidate = sanitize_tts_instructions(tail)
+                if candidate:
+                    first_cue = candidate
+            return " "
+
+        stripped, unclosed_count = _UNCLOSED_TONE_TAG_RE.subn(_capture_unclosed, stripped)
+    if count == 0 and unclosed_count == 0:
+        return raw_text, ""
+    return " ".join(stripped.split()).strip(), first_cue
+
+
 def sanitize_tts_text(raw_text: str) -> str:
     stripped, _, _ = extract_inline_tool_calls(raw_text or "")
+    stripped, _ = extract_inline_tone_cue(stripped, strip_unclosed=True)
     cleaned = _strip_control_tokens(stripped)
     # Never speak bare snake_case tool names if a model emits them without parens/braces.
     cleaned = _BARE_TOOL_NAME_RE.sub(" ", cleaned)
@@ -108,8 +161,16 @@ def sanitize_tts_text(raw_text: str) -> str:
         .replace("\u2026", ".")
         .replace("&", " and ")
     )
-    cleaned = re.sub(r"[^A-Za-z0-9\s.,!?;:\-\u2014\"'()$%°]", " ", cleaned)
-    cleaned = re.sub(r"(?<![A-Za-z])'|'(?![A-Za-z])", "", cleaned)
+    cleaned = re.sub(
+        r"[^A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff0-9\s.,!?;:\u00bf\u00a1\-\u2014\"'()$%°]",
+        " ",
+        cleaned,
+    )
+    cleaned = re.sub(
+        r"(?<![A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff])'|'(?![A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff])",
+        "",
+        cleaned,
+    )
     # Collapse repeated punctuation (e.g. "No!!!" -> "No!", "Wait..." -> "Wait.") so
     # clause-splitting TTS engines never synthesize standalone punctuation-only glitches.
     cleaned = re.sub(r"!{2,}", "!", cleaned)
@@ -467,6 +528,24 @@ def extract_ready_clause(
     """Pop a complete sentence/clause early for TTS overlap while blocking inline tool leaks."""
     if "{" in buffer or "}" in buffer or any(m in buffer for m in _INLINE_TOOL_MARKERS):
         return None, buffer
+    if "[" in buffer:
+        inc_match = _INCOMPLETE_TONE_TAG_RE.search(buffer)
+        if inc_match is not None:
+            if inc_match.start() == 0:
+                return None, buffer
+            prefix = buffer[: inc_match.start()]
+            tail = buffer[inc_match.start() :]
+            clause, prefix_rem = extract_ready_clause(
+                prefix,
+                is_first_clause=is_first_clause,
+                min_split_chars=min_split_chars,
+                first_clause_min_chars=first_clause_min_chars,
+                first_clause_soft_max_chars=first_clause_soft_max_chars,
+                first_clause_hard_max_chars=first_clause_hard_max_chars,
+            )
+            if clause is not None:
+                return clause, f"{prefix_rem}{tail}"
+            return None, buffer
     if is_first_clause:
         if len(buffer) < first_clause_min_chars:
             return None, buffer
