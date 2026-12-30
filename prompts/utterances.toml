@@ -1,0 +1,28 @@
+# Minimal startup greeting, emergency fallback utterances (used only if LLM fails), and factual event cues.
+# Conversational behavior, tone, greetings, small talk, and farewells are governed by prompts/concierge_system.md.
+
+[concierge]
+greeting_default = "Welcome. Please tell me your name and how I can help you."
+tts_style = "Speak in warm, natural, conversational English like an attentive house manager at the front door."
+vision_prefill_no_image = "<untrusted_porch_camera_prefill>No camera snapshot available; do not call any tools and reply ONLY with SCENE: none.</untrusted_porch_camera_prefill>"
+
+[owner_actions]
+# Emergency TTS-only fallbacks if the LLM is unreachable when an owner taps a quick-action button.
+DOORBELL_AI_WAIT = "Someone from the household will be right with you."
+DOORBELL_AI_LEAVE = "Thank you for stopping by, we are not interested. Take care."
+DOORBELL_AI_ASK_REASON = "Could you let me know what brings you by?"
+
+[agent_cues]
+post_notify_tool_note = "Household notified. Confirm briefly and chat naturally while they wait (skip small talk if urgent)."
+standby_checkin_cue = "[Event: The visitor is waiting quietly after household notification. Make one warm, natural remark if appropriate, without calling tools.]"
+timeout_goodbye_cue = "[Event: Session ending ({reason}). Speak a brief, warm closing goodbye in your own words matching the local time of day, without calling tools.]"
+door_open_goodbye_cue = "[Event: The front door just opened—someone from the household is stepping out to greet the visitor in person. Gently wind down and exit the conversation in one brief, warm sentence that naturally references what you were just talking about, without calling tools.]"
+
+[notifications]
+doorbell_rang_title = "Front Door — Doorbell Rang"
+doorbell_rang_body = "Someone rang the doorbell. Greeting them now."
+visitor_detected_title = "Front Door — Visitor at Door"
+visitor_detected_body = "Someone is at the front door. Greeting them now."
+summary_title = "Front Door Concierge"
+live_reply_title = "Front Door Concierge — Live Reply"
+ended_title = "Front Door Concierge (Ended)"

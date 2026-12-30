@@ -1,0 +1,4 @@
+# Copy prompts/local.example/ to prompts/local/ (gitignored) for personal overrides.
+
+[concierge]
+greeting_default = "Welcome to fourteen hundred North Elm. Please tell me your name and how I can help you."

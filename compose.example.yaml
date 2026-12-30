@@ -1,0 +1,40 @@
+# Example Docker / Podman Compose quickstart for home-voice-agent.
+# Copy to compose.yaml alongside your .env file (copied from .env.example).
+#
+# Usage:
+#   cp .env.example .env
+#   cp compose.example.yaml compose.yaml
+#   docker compose up -d --build
+#   curl -fsS http://127.0.0.1:8189/readyz
+
+services:
+  home-voice-agent:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: localhost/home-voice-agent:0.1.0
+    container_name: home-voice-agent
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    env_file:
+      - .env
+    environment:
+      LISTEN_HOST: "127.0.0.1"
+      LISTEN_PORT: "8189"
+      XDG_CACHE_HOME: "/tmp"
+      PROMPTS_DIR: "/app/prompts"
+      LOCAL_PROMPTS_DIR: "/config/prompts"
+      LOOM_LOCK_PATH: "/app/locks/loom-models.json"
+    volumes:
+      - ./prompts/local:/config/prompts:ro
+    healthcheck:
+      test: ["CMD", "python", "-m", "home_voice_agent.healthcheck", "http://127.0.0.1:8189/readyz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s

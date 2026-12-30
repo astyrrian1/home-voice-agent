@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "audited_host": "strix-halo-gfx1151",
+  "audited_at": "2026-12-26T18:51:09Z",
+  "runtime": {
+    "engine": "loom",
+    "package": "hrx-loom",
+    "version": "0.3.1.dev0",
+    "server_binary": "~/halo-loom/.venv/bin/loom-serve",
+    "lemonade_version": "2026.52.0",
+    "kernel": "7.3.4+rex-amd64",
+    "rocm": "10.1.0-3 (gfx1151)"
+  },
+  "benchmarks_summary": {
+    "stt_winner": {
+      "model_id": "ibm-granite/granite-speech-5.0-470m-turboctc",
+      "median_wall_ms": 22.8,
+      "rtf": 0.0113,
+      "wer": 0.014,
+      "vs_moonshine_speedup_x": 38.5,
+      "notes": "Measured on Halo loom-serve (:13320) across 10 household commands; Moonshine Streaming Tiny averaged 878.8ms (WER 0.109) and Whisper CPU averaged 2086.1ms."
+    },
+    "llm_vision_winner": {
+      "model_id": "google/gemma-4-E4B-it",
+      "spec_pass_rate_pct": 94.3,
+      "short_turn_gen_ms": 874.8,
+      "notes": "Compiled Loom GGUF+vision bundle with AtomicChat Q8_0 speculative drafter (draft_depth=3) and native vision_encoder.loom + mmproj-F16.gguf."
+    },
+    "tts_streaming": {
+      "primary_model_id": "Qwen/Qwen3-TTS-12Hz-0.6B",
+      "first_chunk_ms": 448.5,
+      "rtf": 0.837,
+      "sample_rate_hz": 24000,
+      "fast_alt_model_id": "Qwen/Qwen3-TTS-12Hz-1.7B",
+      "notes": "Ported custom-0.6b variant on speech ABI 2 (:13320, 448.5ms warm TTFA, 0.837 RTF); pre-cached greeting plays immediately on talk_ready."
+    }
+  },
+  "slots": {
+    "stt": {
+      "role": "recognition",
+      "runtime": "loom",
+      "endpoint_path": "/v1/audio/transcriptions",
+      "model_id": "ibm-granite/granite-speech-5.0-470m-turboctc",
+      "deployment_manifest": "~/halo-loom/deployments/granite-speech.json",
+      "bundle_path": "~/halo-loom/src/granite-speech-loom/model.json",
+      "device": "amdgpu",
+      "input_sample_rate_hz": 16000
+    },
+    "llm_vision": {
+      "role": "text_vision",
+      "runtime": "loom",
+      "endpoint_path": "/v1/chat/completions",
+      "model_id": "google/gemma-4-E4B-it",
+      "bundle_path": "~/halo-loom/models/gemma-4-E4B-it/model.json",
+      "document_origin": "https://huggingface.co/loom-fun/unsloth-gemma-4-E4B-it-loom/resolve/61850dbcf64afeb673d2c2734ea23d48ad684b47/",
+      "checkpoint_revision": "bfc15c382204943c3a8fff0c750b94ae2364d7a3",
+      "drafter_revision": "d87ced306ffb9d82e032e60b34beef4a702e308b",
+      "supports_vision": true,
+      "supports_loom_session": true,
+      "device": "amdgpu"
+    },
+    "tts": {
+      "role": "speech",
+      "runtime": "loom",
+      "endpoint_path": "/v1/audio/speech",
+      "model_id": "Qwen/Qwen3-TTS-12Hz-0.6B",
+      "alt_model_id": "Qwen/Qwen3-TTS-12Hz-1.7B",
+      "checkpoint_revision": "85e237c12c027371202489a0ec509ded67b5e4b5",
+      "deployment_manifest": "~/halo-loom/deployments/qwen3-tts.json",
+      "bundle_path": "~/halo-loom/src/qwen3-tts-loom/model.json",
+      "default_voice": "aiden",
+      "output_sample_rate_hz": 24000,
+      "device": "amdgpu"
+    }
+  }
+}

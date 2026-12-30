@@ -1,0 +1,21 @@
+[Unit]
+Description=Halo Loom Multimodal Concierge LLM Server (Gemma-4-E4B-it + Speculative Drafter)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/halo-loom
+ExecStart=%h/halo-loom/.venv/bin/loom-serve \
+  --device=amdgpu \
+  --pool_backing=fixed \
+  --workers=4 \
+  --listen=127.0.0.1:13321 \
+  --model=%h/halo-loom/models/gemma-4-E4B-it/model.json \
+  --preset=concierge
+Restart=on-failure
+RestartSec=10
+MemoryMax=12G
+CPUQuota=600%
+
+[Install]
+WantedBy=default.target

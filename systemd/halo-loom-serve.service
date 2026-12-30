@@ -1,0 +1,21 @@
+[Unit]
+Description=Halo Loom Sidecar Speech Server (Qwen3-TTS-0.6B + Granite-470M-TurboCTC)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/halo-loom
+ExecStart=%h/halo-loom/.venv/bin/loom-serve \
+  --device=amdgpu \
+  --pool_backing=fixed \
+  --workers=8 \
+  --listen=127.0.0.1:13320 \
+  --model=%h/halo-loom/deployments/qwen3-tts.json \
+  --model=%h/halo-loom/deployments/granite-speech.json
+Restart=on-failure
+RestartSec=10
+MemoryMax=12G
+CPUQuota=800%
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,4320 @@
+{
+  "generated_at_utc": "2026-12-30T18:01:06.567320+00:00",
+  "host": "strix-halo-gfx1151",
+  "kernel": "7.3.4+rex-amd64",
+  "telemetry_start": {
+    "dpm_level": "auto",
+    "gpu_edge_temp_c": 29.0,
+    "gpu_power_avg_w": 9.92
+  },
+  "telemetry_end": {
+    "dpm_level": "auto",
+    "gpu_edge_temp_c": 38.0,
+    "gpu_power_avg_w": 63.24
+  },
+  "controls": {
+    "tts_blocks": 5,
+    "tts_phrases": 8,
+    "e2e_rounds": 3,
+    "e2e_turns": 6,
+    "temperature": 0.0,
+    "e2e_tts_speed": 1.0,
+    "e2e_tts_voice": "bm_george",
+    "local_prompts_dir": "empty (generic repo prompts/concierge_system.md only)",
+    "gpu_mutual_exclusion": true,
+    "block_alternated": true
+  },
+  "isolated_tts_parity": {
+    "genconv_vs_prefetch_exact_bytes": "24/24",
+    "genconv_vs_prefetch_min_cosine": 1.0,
+    "genconv_vs_prefetch_max_abs_diff": 0,
+    "prefetch_vs_rocm_median_dur_diff_s": 0.113
+  },
+  "isolated_tts_summary": {
+    "bm_george_1.0x": {
+      "loom_generator_conv": {
+        "samples": 40,
+        "ttfb_med_ms": 44.08,
+        "ttfb_p95_ms": 81.58,
+        "total_med_ms": 60.61,
+        "total_p95_ms": 88.58,
+        "compute_med_ms": null,
+        "throughput_x_rt": 83.6,
+        "rtf_med": 0.0119
+      },
+      "loom_prefetch": {
+        "samples": 40,
+        "ttfb_med_ms": 47.49,
+        "ttfb_p95_ms": 88.47,
+        "total_med_ms": 65.41,
+        "total_p95_ms": 93.77,
+        "compute_med_ms": null,
+        "throughput_x_rt": 78.69,
+        "rtf_med": 0.0127
+      },
+      "rocm_bf16": {
+        "samples": 40,
+        "ttfb_med_ms": 182.81,
+        "ttfb_p95_ms": 408.09,
+        "total_med_ms": 183.08,
+        "total_p95_ms": 408.23,
+        "compute_med_ms": 180.39,
+        "throughput_x_rt": 24.82,
+        "rtf_med": 0.03541
+      }
+    },
+    "bm_george_1.2x": {
+      "loom_generator_conv": {
+        "samples": 40,
+        "ttfb_med_ms": 42.54,
+        "ttfb_p95_ms": 78.46,
+        "total_med_ms": 56.94,
+        "total_p95_ms": 82.45,
+        "compute_med_ms": null,
+        "throughput_x_rt": 79.15,
+        "rtf_med": 0.01235
+      },
+      "loom_prefetch": {
+        "samples": 40,
+        "ttfb_med_ms": 45.27,
+        "ttfb_p95_ms": 85.97,
+        "total_med_ms": 58.71,
+        "total_p95_ms": 90.78,
+        "compute_med_ms": null,
+        "throughput_x_rt": 73.99,
+        "rtf_med": 0.0133
+      },
+      "rocm_bf16": {
+        "samples": 40,
+        "ttfb_med_ms": 171.26,
+        "ttfb_p95_ms": 430.75,
+        "total_med_ms": 171.49,
+        "total_p95_ms": 431.04,
+        "compute_med_ms": 169.4,
+        "throughput_x_rt": 21.61,
+        "rtf_med": 0.04133
+      }
+    },
+    "am_onyx_1.05x": {
+      "loom_generator_conv": {
+        "samples": 40,
+        "ttfb_med_ms": 42.02,
+        "ttfb_p95_ms": 78.98,
+        "total_med_ms": 56.79,
+        "total_p95_ms": 83.01,
+        "compute_med_ms": null,
+        "throughput_x_rt": 81.98,
+        "rtf_med": 0.01212
+      },
+      "loom_prefetch": {
+        "samples": 40,
+        "ttfb_med_ms": 46.13,
+        "ttfb_p95_ms": 84.75,
+        "total_med_ms": 61.47,
+        "total_p95_ms": 88.71,
+        "compute_med_ms": null,
+        "throughput_x_rt": 75.31,
+        "rtf_med": 0.01314
+      },
+      "rocm_bf16": {
+        "samples": 40,
+        "ttfb_med_ms": 161.86,
+        "ttfb_p95_ms": 408.4,
+        "total_med_ms": 162.06,
+        "total_p95_ms": 408.57,
+        "compute_med_ms": 159.94,
+        "throughput_x_rt": 22.5,
+        "rtf_med": 0.04023
+      }
+    }
+  },
+  "e2e_summary": {
+    "loom_genconv_1_0x": {
+      "prefill_med_ms": 497.3,
+      "all6_first_audio_med_ms": 350.9,
+      "all6_total_turn_med_ms": 384.9,
+      "s1_first_audio_med_ms": 344.0,
+      "s2_first_audio_med_ms": 452.4,
+      "stt_med_ms": 11.1,
+      "ttft_s1_med_ms": 49.5,
+      "per_turn": [
+        {
+          "turn": 1,
+          "id": "T1_greeting_name",
+          "stt_med_ms": 12.7,
+          "ttft_med_ms": 49.7,
+          "first_audio_med_ms": 289.1,
+          "first_audio_max_ms": 290.1,
+          "total_turn_med_ms": 291.5,
+          "audio_med_s": 3.2,
+          "reply_chars_med": 37,
+          "notified_count": 0,
+          "end_count": 0,
+          "sample_stt": "Hi there, my name is Alex.",
+          "sample_reply": "Hello Alex, how can I help you today?"
+        },
+        {
+          "turn": 2,
+          "id": "T2_identity_q",
+          "stt_med_ms": 10.9,
+          "ttft_med_ms": 49.1,
+          "first_audio_med_ms": 160.2,
+          "first_audio_max_ms": 161.8,
+          "total_turn_med_ms": 162.1,
+          "audio_med_s": 2.27,
+          "reply_chars_med": 22,
+          "notified_count": 0,
+          "end_count": 0,
+          "sample_stt": "Wait, who am I talking to?",
+          "sample_reply": "I'm the house manager."
+        },
+        {
+          "turn": 3,
+          "id": "T3_delivery_notify",
+          "stt_med_ms": 11.2,
+          "ttft_med_ms": 327.6,
+          "first_audio_med_ms": 602.0,
+          "first_audio_max_ms": 626.8,
+          "total_turn_med_ms": 975.6,
+          "audio_med_s": 10.3,
+          "reply_chars_med": 130,
+          "notified_count": 3,
+          "end_count": 0,
+          "sample_stt": "I have a Fedech package that needs a signature.",
+          "sample_reply": "Okay, a Fedex package for a signature. I'll let them know you're here. While you wait, is there anything else I can help you with?"
+        },
+        {
+          "turn": 4,
+          "id": "T4_post_notify_chat",
+          "stt_med_ms": 10.2,
+          "ttft_med_ms": 49.2,
+          "first_audio_med_ms": 398.9,
+          "first_audio_max_ms": 402.4,
+          "total_turn_med_ms": 435.2,
+          "audio_med_s": 4.95,
+          "reply_chars_med": 54,
+          "notified_count": 0,
+          "end_count": 0,
+          "sample_stt": "It is pretty chilly out here this morning.",
+          "sample_reply": "It certainly is. I hope you're staying warm out there."
+        },
+        {
+          "turn": 5,
+          "id": "T5_follow_up",
+          "stt_med_ms": 11.1,
+          "ttft_med_ms": 50.8,
+          "first_audio_med_ms": 483.0,
+          "first_audio_max_ms": 494.5,
+          "total_turn_med_ms": 795.2,
+          "audio_med_s": 9.22,
+          "reply_chars_med": 132,
+          "notified_count": 0,
+          "end_count": 0,
+          "sample_stt": "Should I just leave it by the front bench if nobody comes out?",
+          "sample_reply": "I'm afraid I can't arrange for packages to be left anywhere, but I'll make sure the household is aware you're here for the delivery."
+        },
+        {
+          "turn": 6,
+          "id": "T6_farewell",
+          "stt_med_ms": 11.1,
+          "ttft_med_ms": 50.6,
+          "first_audio_med_ms": 302.8,
+          "first_audio_max_ms": 304.6,
+          "total_turn_med_ms": 334.7,
+          "audio_med_s": 4.2,
+          "reply_chars_med": 36,
+          "notified_count": 0,
+          "end_count": 0,
+          "sample_stt": "Sounds good, thanks a lot. Have a great morning.",
+          "sample_reply": "You too, Alex. Have a wonderful day!"
+        }
+      ],
+      "rounds": [
+        {
+          "backend": "loom",
+          "prefill_ms": 510.82,
+          "visual_summary": "SCENE: The porch is empty under the clear morning sky, with soft, diffused light illuminating the area.",
+          "turns": [
+            {
+              "turn": 1,
+              "id": "T1_greeting_name",
+              "expected_visitor": "Hi there, my name is Alex.",
+              "stt_transcript": "Hi there, my name is Alex.",
+              "stt_ms": 11.9,
+              "ttft_ms": 50.08,
+              "first_audio_ms": 289.09,
+              "total_turn_ms": 291.54,
+              "audio_s": 3.2,
+              "reply_chars": 37,
+              "reply": "Hello Alex, how can I help you today?",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 2,
+              "id": "T2_identity_q",
+              "expected_visitor": "Wait, who am I talking to?",
+              "stt_transcript": "Wait, who am I talking to?",
+              "stt_ms": 10.89,
+              "ttft_ms": 50.06,
+              "first_audio_ms": 160.2,
+              "total_turn_ms": 162.05,
+              "audio_s": 2.275,
+              "reply_chars": 22,
+              "reply": "I'm the house manager.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 3,
+              "id": "T3_delivery_notify",
+              "expected_visitor": "I have a FedEx package that needs a signature.",
+              "stt_transcript": "I have a Fedech package that needs a signature.",
+              "stt_ms": 11.16,
+              "ttft_ms": 327.59,
+              "first_audio_ms": 598.99,
+              "total_turn_ms": 975.2,
+              "audio_s": 10.3,
+              "reply_chars": 130,
+              "reply": "Okay, a Fedex package for a signature. I'll let them know you're here. While you wait, is there anything else I can help you with?",
+              "notified": true,
+              "end_session": false
+            },
+            {
+              "turn": 4,
+              "id": "T4_post_notify_chat",
+              "expected_visitor": "It is pretty chilly out here this morning.",
+              "stt_transcript": "It is pretty chilly out here this morning.",
+              "stt_ms": 10.05,
+              "ttft_ms": 54.88,
+              "first_audio_ms": 402.38,
+              "total_turn_ms": 438.68,
+              "audio_s": 4.95,
+              "reply_chars": 54,
+              "reply": "It certainly is. I hope you're staying warm out there.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 5,
+              "id": "T5_follow_up",
+              "expected_visitor": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_transcript": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_ms": 11.09,
+              "ttft_ms": 55.51,
+              "first_audio_ms": 494.46,
+              "total_turn_ms": 795.25,
+              "audio_s": 9.225,
+              "reply_chars": 132,
+              "reply": "I'm afraid I can't arrange for packages to be left anywhere, but I'll make sure the household is aware you're here for the delivery.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 6,
+              "id": "T6_farewell",
+              "expected_visitor": "Sounds good, thanks a lot, have a great morning.",
+              "stt_transcript": "Sounds good, thanks a lot. Have a great morning.",
+              "stt_ms": 10.59,
+              "ttft_ms": 50.58,
+              "first_audio_ms": 302.83,
+              "total_turn_ms": 334.69,
+              "audio_s": 4.2,
+              "reply_chars": 36,
+              "reply": "You too, Alex. Have a wonderful day!",
+              "notified": false,
+              "end_session": false
+            }
+          ],
+          "round": 1,
+          "telemetry_pre": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 35.0,
+            "gpu_power_avg_w": 30.22
+          },
+          "telemetry_post": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 40.0,
+            "gpu_power_avg_w": 81.25
+          }
+        },
+        {
+          "backend": "loom",
+          "prefill_ms": 497.29,
+          "visual_summary": "SCENE: The porch is empty under the clear morning sky, with soft, diffused light illuminating the area.",
+          "turns": [
+            {
+              "turn": 1,
+              "id": "T1_greeting_name",
+              "expected_visitor": "Hi there, my name is Alex.",
+              "stt_transcript": "Hi there, my name is Alex.",
+              "stt_ms": 12.73,
+              "ttft_ms": 49.69,
+              "first_audio_ms": 290.12,
+              "total_turn_ms": 293.0,
+              "audio_s": 3.2,
+              "reply_chars": 37,
+              "reply": "Hello Alex, how can I help you today?",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 2,
+              "id": "T2_identity_q",
+              "expected_visitor": "Wait, who am I talking to?",
+              "stt_transcript": "Wait, who am I talking to?",
+              "stt_ms": 11.02,
+              "ttft_ms": 49.08,
+              "first_audio_ms": 161.84,
+              "total_turn_ms": 164.62,
+              "audio_s": 2.275,
+              "reply_chars": 22,
+              "reply": "I'm the house manager.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 3,
+              "id": "T3_delivery_notify",
+              "expected_visitor": "I have a FedEx package that needs a signature.",
+              "stt_transcript": "I have a Fedech package that needs a signature.",
+              "stt_ms": 10.88,
+              "ttft_ms": 350.74,
+              "first_audio_ms": 626.77,
+              "total_turn_ms": 1010.86,
+              "audio_s": 10.3,
+              "reply_chars": 130,
+              "reply": "Okay, a Fedex package for a signature. I'll let them know you're here. While you wait, is there anything else I can help you with?",
+              "notified": true,
+              "end_session": false
+            },
+            {
+              "turn": 4,
+              "id": "T4_post_notify_chat",
+              "expected_visitor": "It is pretty chilly out here this morning.",
+              "stt_transcript": "It is pretty chilly out here this morning.",
+              "stt_ms": 11.01,
+              "ttft_ms": 48.9,
+              "first_audio_ms": 398.92,
+              "total_turn_ms": 435.24,
+              "audio_s": 4.95,
+              "reply_chars": 54,
+              "reply": "It certainly is. I hope you're staying warm out there.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 5,
+              "id": "T5_follow_up",
+              "expected_visitor": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_transcript": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_ms": 11.57,
+              "ttft_ms": 50.77,
+              "first_audio_ms": 483.01,
+              "total_turn_ms": 803.26,
+              "audio_s": 9.225,
+              "reply_chars": 132,
+              "reply": "I'm afraid I can't arrange for packages to be left anywhere, but I'll make sure the household is aware you're here for the delivery.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 6,
+              "id": "T6_farewell",
+              "expected_visitor": "Sounds good, thanks a lot, have a great morning.",
+              "stt_transcript": "Sounds good, thanks a lot. Have a great morning.",
+              "stt_ms": 11.17,
+              "ttft_ms": 52.0,
+              "first_audio_ms": 304.56,
+              "total_turn_ms": 341.88,
+              "audio_s": 4.2,
+              "reply_chars": 36,
+              "reply": "You too, Alex. Have a wonderful day!",
+              "notified": false,
+              "end_session": false
+            }
+          ],
+          "round": 2,
+          "telemetry_pre": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 35.0,
+            "gpu_power_avg_w": 29.51
+          },
+          "telemetry_post": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 41.0,
+            "gpu_power_avg_w": 82.19
+          }
+        },
+        {
+          "backend": "loom",
+          "prefill_ms": 487.49,
+          "visual_summary": "SCENE: The porch is empty under the clear morning sky, with soft, diffused light illuminating the area.",
+          "turns": [
+            {
+              "turn": 1,
+              "id": "T1_greeting_name",
+              "expected_visitor": "Hi there, my name is Alex.",
+              "stt_transcript": "Hi there, my name is Alex.",
+              "stt_ms": 16.8,
+              "ttft_ms": 48.46,
+              "first_audio_ms": 273.39,
+              "total_turn_ms": 276.11,
+              "audio_s": 3.2,
+              "reply_chars": 37,
+              "reply": "Hello Alex, how can I help you today?",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 2,
+              "id": "T2_identity_q",
+              "expected_visitor": "Wait, who am I talking to?",
+              "stt_transcript": "Wait, who am I talking to?",
+              "stt_ms": 9.84,
+              "ttft_ms": 48.27,
+              "first_audio_ms": 156.14,
+              "total_turn_ms": 157.84,
+              "audio_s": 2.275,
+              "reply_chars": 22,
+              "reply": "I'm the house manager.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 3,
+              "id": "T3_delivery_notify",
+              "expected_visitor": "I have a FedEx package that needs a signature.",
+              "stt_transcript": "I have a Fedech package that needs a signature.",
+              "stt_ms": 11.46,
+              "ttft_ms": 315.81,
+              "first_audio_ms": 602.02,
+              "total_turn_ms": 975.61,
+              "audio_s": 10.3,
+              "reply_chars": 130,
+              "reply": "Okay, a Fedex package for a signature. I'll let them know you're here. While you wait, is there anything else I can help you with?",
+              "notified": true,
+              "end_session": false
+            },
+            {
+              "turn": 4,
+              "id": "T4_post_notify_chat",
+              "expected_visitor": "It is pretty chilly out here this morning.",
+              "stt_transcript": "It is pretty chilly out here this morning.",
+              "stt_ms": 10.21,
+              "ttft_ms": 49.19,
+              "first_audio_ms": 393.9,
+              "total_turn_ms": 429.26,
+              "audio_s": 4.95,
+              "reply_chars": 54,
+              "reply": "It certainly is. I hope you're staying warm out there.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 5,
+              "id": "T5_follow_up",
+              "expected_visitor": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_transcript": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_ms": 10.0,
+              "ttft_ms": 50.37,
+              "first_audio_ms": 472.43,
+              "total_turn_ms": 778.18,
+              "audio_s": 9.225,
+              "reply_chars": 132,
+              "reply": "I'm afraid I can't arrange for packages to be left anywhere, but I'll make sure the household is aware you're here for the delivery.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 6,
+              "id": "T6_farewell",
+              "expected_visitor": "Sounds good, thanks a lot, have a great morning.",
+              "stt_transcript": "Sounds good, thanks a lot. Have a great morning.",
+              "stt_ms": 11.13,
+              "ttft_ms": 49.28,
+              "first_audio_ms": 289.82,
+              "total_turn_ms": 320.33,
+              "audio_s": 4.2,
+              "reply_chars": 36,
+              "reply": "You too, Alex. Have a wonderful day!",
+              "notified": false,
+              "end_session": false
+            }
+          ],
+          "round": 3,
+          "telemetry_pre": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 36.0,
+            "gpu_power_avg_w": 32.04
+          },
+          "telemetry_post": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 41.0,
+            "gpu_power_avg_w": 81.06
+          }
+        }
+      ]
+    },
+    "loom_prefetch_1_0x": {
+      "prefill_med_ms": 502.1,
+      "all6_first_audio_med_ms": 367.5,
+      "all6_total_turn_med_ms": 405.5,
+      "s1_first_audio_med_ms": 351.8,
+      "s2_first_audio_med_ms": 469.1,
+      "stt_med_ms": 11.4,
+      "ttft_s1_med_ms": 51.0,
+      "per_turn": [
+        {
+          "turn": 1,
+          "id": "T1_greeting_name",
+          "stt_med_ms": 12.5,
+          "ttft_med_ms": 50.6,
+          "first_audio_med_ms": 277.9,
+          "first_audio_max_ms": 289.5,
+          "total_turn_med_ms": 281.3,
+          "audio_med_s": 3.2,
+          "reply_chars_med": 37,
+          "notified_count": 0,
+          "end_count": 0,
+          "sample_stt": "Hi there, my name is Alex.",
+          "sample_reply": "Hello Alex, how can I help you today?"
+        },
+        {
+          "turn": 2,
+          "id": "T2_identity_q",
+          "stt_med_ms": 10.1,
+          "ttft_med_ms": 50.0,
+          "first_audio_med_ms": 164.7,
+          "first_audio_max_ms": 169.9,
+          "total_turn_med_ms": 167.6,
+          "audio_med_s": 2.27,
+          "reply_chars_med": 22,
+          "notified_count": 0,
+          "end_count": 0,
+          "sample_stt": "Wait, who am I talking to?",
+          "sample_reply": "I'm the house manager."
+        },
+        {
+          "turn": 3,
+          "id": "T3_delivery_notify",
+          "stt_med_ms": 11.3,
+          "ttft_med_ms": 338.0,
+          "first_audio_med_ms": 628.8,
+          "first_audio_max_ms": 640.9,
+          "total_turn_med_ms": 1008.4,
+          "audio_med_s": 10.3,
+          "reply_chars_med": 130,
+          "notified_count": 3,
+          "end_count": 0,
+          "sample_stt": "I have a Fedech package that needs a signature.",
+          "sample_reply": "Okay, a Fedex package for a signature. I'll let them know you're here. While you wait, is there anything else I can help you with?"
+        },
+        {
+          "turn": 4,
+          "id": "T4_post_notify_chat",
+          "stt_med_ms": 11.5,
+          "ttft_med_ms": 51.7,
+          "first_audio_med_ms": 425.7,
+          "first_audio_max_ms": 428.4,
+          "total_turn_med_ms": 468.1,
+          "audio_med_s": 4.95,
+          "reply_chars_med": 54,
+          "notified_count": 0,
+          "end_count": 0,
+          "sample_stt": "It is pretty chilly out here this morning.",
+          "sample_reply": "It certainly is. I hope you're staying warm out there."
+        },
+        {
+          "turn": 5,
+          "id": "T5_follow_up",
+          "stt_med_ms": 11.2,
+          "ttft_med_ms": 51.5,
+          "first_audio_med_ms": 498.9,
+          "first_audio_max_ms": 506.6,
+          "total_turn_med_ms": 808.8,
+          "audio_med_s": 9.22,
+          "reply_chars_med": 132,
+          "notified_count": 0,
+          "end_count": 0,
+          "sample_stt": "Should I just leave it by the front bench if nobody comes out?",
+          "sample_reply": "I'm afraid I can't arrange for packages to be left anywhere, but I'll make sure the household is aware you're here for the delivery."
+        },
+        {
+          "turn": 6,
+          "id": "T6_farewell",
+          "stt_med_ms": 11.9,
+          "ttft_med_ms": 50.9,
+          "first_audio_med_ms": 309.4,
+          "first_audio_max_ms": 313.7,
+          "total_turn_med_ms": 342.9,
+          "audio_med_s": 4.2,
+          "reply_chars_med": 36,
+          "notified_count": 0,
+          "end_count": 0,
+          "sample_stt": "Sounds good, thanks a lot. Have a great morning.",
+          "sample_reply": "You too, Alex. Have a wonderful day!"
+        }
+      ],
+      "rounds": [
+        {
+          "backend": "loom",
+          "prefill_ms": 497.82,
+          "visual_summary": "SCENE: The porch is empty under the clear morning sky, with soft, diffused light illuminating the area.",
+          "turns": [
+            {
+              "turn": 1,
+              "id": "T1_greeting_name",
+              "expected_visitor": "Hi there, my name is Alex.",
+              "stt_transcript": "Hi there, my name is Alex.",
+              "stt_ms": 12.98,
+              "ttft_ms": 49.21,
+              "first_audio_ms": 277.85,
+              "total_turn_ms": 281.33,
+              "audio_s": 3.2,
+              "reply_chars": 37,
+              "reply": "Hello Alex, how can I help you today?",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 2,
+              "id": "T2_identity_q",
+              "expected_visitor": "Wait, who am I talking to?",
+              "stt_transcript": "Wait, who am I talking to?",
+              "stt_ms": 11.52,
+              "ttft_ms": 51.35,
+              "first_audio_ms": 169.91,
+              "total_turn_ms": 172.14,
+              "audio_s": 2.275,
+              "reply_chars": 22,
+              "reply": "I'm the house manager.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 3,
+              "id": "T3_delivery_notify",
+              "expected_visitor": "I have a FedEx package that needs a signature.",
+              "stt_transcript": "I have a Fedech package that needs a signature.",
+              "stt_ms": 10.78,
+              "ttft_ms": 337.97,
+              "first_audio_ms": 621.72,
+              "total_turn_ms": 999.0,
+              "audio_s": 10.3,
+              "reply_chars": 130,
+              "reply": "Okay, a Fedex package for a signature. I'll let them know you're here. While you wait, is there anything else I can help you with?",
+              "notified": true,
+              "end_session": false
+            },
+            {
+              "turn": 4,
+              "id": "T4_post_notify_chat",
+              "expected_visitor": "It is pretty chilly out here this morning.",
+              "stt_transcript": "It is pretty chilly out here this morning.",
+              "stt_ms": 11.23,
+              "ttft_ms": 51.66,
+              "first_audio_ms": 425.72,
+              "total_turn_ms": 469.09,
+              "audio_s": 4.95,
+              "reply_chars": 54,
+              "reply": "It certainly is. I hope you're staying warm out there.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 5,
+              "id": "T5_follow_up",
+              "expected_visitor": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_transcript": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_ms": 11.17,
+              "ttft_ms": 51.45,
+              "first_audio_ms": 498.89,
+              "total_turn_ms": 792.52,
+              "audio_s": 9.225,
+              "reply_chars": 132,
+              "reply": "I'm afraid I can't arrange for packages to be left anywhere, but I'll make sure the household is aware you're here for the delivery.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 6,
+              "id": "T6_farewell",
+              "expected_visitor": "Sounds good, thanks a lot, have a great morning.",
+              "stt_transcript": "Sounds good, thanks a lot. Have a great morning.",
+              "stt_ms": 11.49,
+              "ttft_ms": 50.85,
+              "first_audio_ms": 295.23,
+              "total_turn_ms": 332.15,
+              "audio_s": 4.2,
+              "reply_chars": 36,
+              "reply": "You too, Alex. Have a wonderful day!",
+              "notified": false,
+              "end_session": false
+            }
+          ],
+          "round": 1,
+          "telemetry_pre": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 35.0,
+            "gpu_power_avg_w": 27.71
+          },
+          "telemetry_post": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 41.0,
+            "gpu_power_avg_w": 81.27
+          }
+        },
+        {
+          "backend": "loom",
+          "prefill_ms": 502.11,
+          "visual_summary": "SCENE: The porch is empty under the clear morning sky, with soft, diffused light illuminating the area.",
+          "turns": [
+            {
+              "turn": 1,
+              "id": "T1_greeting_name",
+              "expected_visitor": "Hi there, my name is Alex.",
+              "stt_transcript": "Hi there, my name is Alex.",
+              "stt_ms": 12.39,
+              "ttft_ms": 50.63,
+              "first_audio_ms": 274.49,
+              "total_turn_ms": 277.5,
+              "audio_s": 3.2,
+              "reply_chars": 37,
+              "reply": "Hello Alex, how can I help you today?",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 2,
+              "id": "T2_identity_q",
+              "expected_visitor": "Wait, who am I talking to?",
+              "stt_transcript": "Wait, who am I talking to?",
+              "stt_ms": 10.08,
+              "ttft_ms": 50.01,
+              "first_audio_ms": 162.34,
+              "total_turn_ms": 164.46,
+              "audio_s": 2.275,
+              "reply_chars": 22,
+              "reply": "I'm the house manager.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 3,
+              "id": "T3_delivery_notify",
+              "expected_visitor": "I have a FedEx package that needs a signature.",
+              "stt_transcript": "I have a Fedech package that needs a signature.",
+              "stt_ms": 11.32,
+              "ttft_ms": 342.24,
+              "first_audio_ms": 628.83,
+              "total_turn_ms": 1008.4,
+              "audio_s": 10.3,
+              "reply_chars": 130,
+              "reply": "Okay, a Fedex package for a signature. I'll let them know you're here. While you wait, is there anything else I can help you with?",
+              "notified": true,
+              "end_session": false
+            },
+            {
+              "turn": 4,
+              "id": "T4_post_notify_chat",
+              "expected_visitor": "It is pretty chilly out here this morning.",
+              "stt_transcript": "It is pretty chilly out here this morning.",
+              "stt_ms": 11.52,
+              "ttft_ms": 50.9,
+              "first_audio_ms": 412.64,
+              "total_turn_ms": 449.68,
+              "audio_s": 4.95,
+              "reply_chars": 54,
+              "reply": "It certainly is. I hope you're staying warm out there.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 5,
+              "id": "T5_follow_up",
+              "expected_visitor": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_transcript": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_ms": 10.7,
+              "ttft_ms": 53.05,
+              "first_audio_ms": 497.95,
+              "total_turn_ms": 815.02,
+              "audio_s": 9.225,
+              "reply_chars": 132,
+              "reply": "I'm afraid I can't arrange for packages to be left anywhere, but I'll make sure the household is aware you're here for the delivery.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 6,
+              "id": "T6_farewell",
+              "expected_visitor": "Sounds good, thanks a lot, have a great morning.",
+              "stt_transcript": "Sounds good, thanks a lot. Have a great morning.",
+              "stt_ms": 12.24,
+              "ttft_ms": 52.27,
+              "first_audio_ms": 313.71,
+              "total_turn_ms": 349.36,
+              "audio_s": 4.2,
+              "reply_chars": 36,
+              "reply": "You too, Alex. Have a wonderful day!",
+              "notified": false,
+              "end_session": false
+            }
+          ],
+          "round": 2,
+          "telemetry_pre": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 36.0,
+            "gpu_power_avg_w": 28.37
+          },
+          "telemetry_post": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 40.0,
+            "gpu_power_avg_w": 75.06
+          }
+        },
+        {
+          "backend": "loom",
+          "prefill_ms": 504.11,
+          "visual_summary": "SCENE: The porch is empty under the clear morning sky, with soft, diffused light illuminating the area.",
+          "turns": [
+            {
+              "turn": 1,
+              "id": "T1_greeting_name",
+              "expected_visitor": "Hi there, my name is Alex.",
+              "stt_transcript": "Hi there, my name is Alex.",
+              "stt_ms": 12.47,
+              "ttft_ms": 51.09,
+              "first_audio_ms": 289.53,
+              "total_turn_ms": 291.91,
+              "audio_s": 3.2,
+              "reply_chars": 37,
+              "reply": "Hello Alex, how can I help you today?",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 2,
+              "id": "T2_identity_q",
+              "expected_visitor": "Wait, who am I talking to?",
+              "stt_transcript": "Wait, who am I talking to?",
+              "stt_ms": 9.55,
+              "ttft_ms": 48.84,
+              "first_audio_ms": 164.67,
+              "total_turn_ms": 167.56,
+              "audio_s": 2.275,
+              "reply_chars": 22,
+              "reply": "I'm the house manager.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 3,
+              "id": "T3_delivery_notify",
+              "expected_visitor": "I have a FedEx package that needs a signature.",
+              "stt_transcript": "I have a Fedech package that needs a signature.",
+              "stt_ms": 11.66,
+              "ttft_ms": 337.02,
+              "first_audio_ms": 640.93,
+              "total_turn_ms": 1033.88,
+              "audio_s": 10.3,
+              "reply_chars": 130,
+              "reply": "Okay, a Fedex package for a signature. I'll let them know you're here. While you wait, is there anything else I can help you with?",
+              "notified": true,
+              "end_session": false
+            },
+            {
+              "turn": 4,
+              "id": "T4_post_notify_chat",
+              "expected_visitor": "It is pretty chilly out here this morning.",
+              "stt_transcript": "It is pretty chilly out here this morning.",
+              "stt_ms": 11.69,
+              "ttft_ms": 51.73,
+              "first_audio_ms": 428.41,
+              "total_turn_ms": 468.1,
+              "audio_s": 4.95,
+              "reply_chars": 54,
+              "reply": "It certainly is. I hope you're staying warm out there.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 5,
+              "id": "T5_follow_up",
+              "expected_visitor": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_transcript": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_ms": 11.8,
+              "ttft_ms": 50.15,
+              "first_audio_ms": 506.63,
+              "total_turn_ms": 808.77,
+              "audio_s": 9.225,
+              "reply_chars": 132,
+              "reply": "I'm afraid I can't arrange for packages to be left anywhere, but I'll make sure the household is aware you're here for the delivery.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 6,
+              "id": "T6_farewell",
+              "expected_visitor": "Sounds good, thanks a lot, have a great morning.",
+              "stt_transcript": "Sounds good, thanks a lot. Have a great morning.",
+              "stt_ms": 11.95,
+              "ttft_ms": 50.11,
+              "first_audio_ms": 309.44,
+              "total_turn_ms": 342.93,
+              "audio_s": 4.2,
+              "reply_chars": 36,
+              "reply": "You too, Alex. Have a wonderful day!",
+              "notified": false,
+              "end_session": false
+            }
+          ],
+          "round": 3,
+          "telemetry_pre": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 35.0,
+            "gpu_power_avg_w": 26.15
+          },
+          "telemetry_post": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 41.0,
+            "gpu_power_avg_w": 81.2
+          }
+        }
+      ]
+    },
+    "rocm_kokoro_bf16_1_0x": {
+      "prefill_med_ms": 730.4,
+      "all6_first_audio_med_ms": 664.7,
+      "all6_total_turn_med_ms": 776.0,
+      "s1_first_audio_med_ms": 488.8,
+      "s2_first_audio_med_ms": 1102.2,
+      "stt_med_ms": 20.8,
+      "ttft_s1_med_ms": 108.4,
+      "per_turn": [
+        {
+          "turn": 1,
+          "id": "T1_greeting_name",
+          "stt_med_ms": 20.3,
+          "ttft_med_ms": 101.9,
+          "first_audio_med_ms": 452.7,
+          "first_audio_max_ms": 526.6,
+          "total_turn_med_ms": 453.1,
+          "audio_med_s": 3.52,
+          "reply_chars_med": 45,
+          "notified_count": 0,
+          "end_count": 0,
+          "sample_stt": "Hi there, my name is Alex.",
+          "sample_reply": "Good morning, Alex. How can I help you today?"
+        },
+        {
+          "turn": 2,
+          "id": "T2_identity_q",
+          "stt_med_ms": 21.2,
+          "ttft_med_ms": 102.8,
+          "first_audio_med_ms": 414.4,
+          "first_audio_max_ms": 416.3,
+          "total_turn_med_ms": 414.8,
+          "audio_med_s": 2.23,
+          "reply_chars_med": 22,
+          "notified_count": 0,
+          "end_count": 0,
+          "sample_stt": "Wait, who am I talking to?",
+          "sample_reply": "I'm the house manager."
+        },
+        {
+          "turn": 3,
+          "id": "T3_delivery_notify",
+          "stt_med_ms": 23.4,
+          "ttft_med_ms": 254.7,
+          "first_audio_med_ms": 1400.0,
+          "first_audio_max_ms": 3533.8,
+          "total_turn_med_ms": 3513.2,
+          "audio_med_s": 9.2,
+          "reply_chars_med": 133,
+          "notified_count": 3,
+          "end_count": 0,
+          "sample_stt": "I have a Fedech package that needs a signature.",
+          "sample_reply": "I see. A package delivery. I'll let the household know you're here for that. Please, take a moment while they come out."
+        },
+        {
+          "turn": 4,
+          "id": "T4_post_notify_chat",
+          "stt_med_ms": 19.6,
+          "ttft_med_ms": 114.0,
+          "first_audio_med_ms": 524.9,
+          "first_audio_max_ms": 2546.2,
+          "total_turn_med_ms": 746.8,
+          "audio_med_s": 5.1,
+          "reply_chars_med": 66,
+          "notified_count": 0,
+          "end_count": 0,
+          "sample_stt": "It is pretty chilly out here this morning.",
+          "sample_reply": "It certainly is; it feels like that crisp kind of morning. I hope you're staying warm while you wait."
+        },
+        {
+          "turn": 5,
+          "id": "T5_follow_up",
+          "stt_med_ms": 22.4,
+          "ttft_med_ms": 115.9,
+          "first_audio_med_ms": 2613.0,
+          "first_audio_max_ms": 2745.4,
+          "total_turn_med_ms": 3037.7,
+          "audio_med_s": 10.32,
+          "reply_chars_med": 139,
+          "notified_count": 0,
+          "end_count": 0,
+          "sample_stt": "Should I just leave it by the front bench if nobody comes out?",
+          "sample_reply": "I'm afraid I can't arrange for packages to be left anywhere on the property. We'll just have to wait for someone to come out to take it."
+        },
+        {
+          "turn": 6,
+          "id": "T6_farewell",
+          "stt_med_ms": 20.1,
+          "ttft_med_ms": 114.6,
+          "first_audio_med_ms": 804.5,
+          "first_audio_max_ms": 827.0,
+          "total_turn_med_ms": 805.1,
+          "audio_med_s": 3.27,
+          "reply_chars_med": 36,
+          "notified_count": 0,
+          "end_count": 3,
+          "sample_stt": "Sounds good, thanks a lot. Have a great morning.",
+          "sample_reply": "You too, Alex. Have a wonderful day!"
+        }
+      ],
+      "rounds": [
+        {
+          "backend": "rocm",
+          "prefill_ms": 730.41,
+          "visual_summary": "SCENE: The porch is empty, and the morning light is clear and bright.",
+          "turns": [
+            {
+              "turn": 1,
+              "id": "T1_greeting_name",
+              "expected_visitor": "Hi there, my name is Alex.",
+              "stt_transcript": "Hi there, my name is Alex.",
+              "stt_ms": 16.66,
+              "ttft_ms": 102.35,
+              "first_audio_ms": 526.64,
+              "total_turn_ms": 527.29,
+              "audio_s": 3.525,
+              "reply_chars": 45,
+              "reply": "Good morning, Alex. How can I help you today?",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 2,
+              "id": "T2_identity_q",
+              "expected_visitor": "Wait, who am I talking to?",
+              "stt_transcript": "Wait, who am I talking to?",
+              "stt_ms": 22.09,
+              "ttft_ms": 103.03,
+              "first_audio_ms": 411.57,
+              "total_turn_ms": 412.05,
+              "audio_s": 2.225,
+              "reply_chars": 22,
+              "reply": "I'm the house manager.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 3,
+              "id": "T3_delivery_notify",
+              "expected_visitor": "I have a FedEx package that needs a signature.",
+              "stt_transcript": "I have a Fedech package that needs a signature.",
+              "stt_ms": 23.41,
+              "ttft_ms": 256.56,
+              "first_audio_ms": 3533.82,
+              "total_turn_ms": 3687.42,
+              "audio_s": 8.35,
+              "reply_chars": 119,
+              "reply": "I see. A package delivery. I'll let the household know you're here for that. Please, take a moment while they come out.",
+              "notified": true,
+              "end_session": false
+            },
+            {
+              "turn": 4,
+              "id": "T4_post_notify_chat",
+              "expected_visitor": "It is pretty chilly out here this morning.",
+              "stt_transcript": "It is pretty chilly out here this morning.",
+              "stt_ms": 19.71,
+              "ttft_ms": 114.01,
+              "first_audio_ms": 2546.19,
+              "total_turn_ms": 4642.04,
+              "audio_s": 7.55,
+              "reply_chars": 101,
+              "reply": "It certainly is; it feels like that crisp kind of morning. I hope you're staying warm while you wait.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 5,
+              "id": "T5_follow_up",
+              "expected_visitor": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_transcript": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_ms": 19.5,
+              "ttft_ms": 111.49,
+              "first_audio_ms": 2745.36,
+              "total_turn_ms": 4827.38,
+              "audio_s": 9.525,
+              "reply_chars": 136,
+              "reply": "I'm afraid I can't arrange for packages to be left anywhere on the property. We'll just have to wait for someone to come out to take it.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 6,
+              "id": "T6_farewell",
+              "expected_visitor": "Sounds good, thanks a lot, have a great morning.",
+              "stt_transcript": "Sounds good, thanks a lot. Have a great morning.",
+              "stt_ms": 21.25,
+              "ttft_ms": 114.59,
+              "first_audio_ms": 804.54,
+              "total_turn_ms": 805.08,
+              "audio_s": 3.275,
+              "reply_chars": 36,
+              "reply": "You too, Alex. Have a wonderful day!",
+              "notified": false,
+              "end_session": true
+            }
+          ],
+          "round": 1,
+          "telemetry_pre": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 36.0,
+            "gpu_power_avg_w": 39.8
+          },
+          "telemetry_post": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 40.0,
+            "gpu_power_avg_w": 80.98
+          }
+        },
+        {
+          "backend": "rocm",
+          "prefill_ms": 732.11,
+          "visual_summary": "SCENE: The porch is empty, and the morning light is clear and bright.",
+          "turns": [
+            {
+              "turn": 1,
+              "id": "T1_greeting_name",
+              "expected_visitor": "Hi there, my name is Alex.",
+              "stt_transcript": "Hi there, my name is Alex.",
+              "stt_ms": 27.41,
+              "ttft_ms": 101.88,
+              "first_audio_ms": 452.69,
+              "total_turn_ms": 453.14,
+              "audio_s": 3.525,
+              "reply_chars": 45,
+              "reply": "Good morning, Alex. How can I help you today?",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 2,
+              "id": "T2_identity_q",
+              "expected_visitor": "Wait, who am I talking to?",
+              "stt_transcript": "Wait, who am I talking to?",
+              "stt_ms": 21.18,
+              "ttft_ms": 102.75,
+              "first_audio_ms": 416.31,
+              "total_turn_ms": 416.88,
+              "audio_s": 2.225,
+              "reply_chars": 22,
+              "reply": "I'm the house manager.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 3,
+              "id": "T3_delivery_notify",
+              "expected_visitor": "I have a FedEx package that needs a signature.",
+              "stt_transcript": "I have a Fedech package that needs a signature.",
+              "stt_ms": 20.38,
+              "ttft_ms": 254.66,
+              "first_audio_ms": 1339.79,
+              "total_turn_ms": 3513.19,
+              "audio_s": 9.5,
+              "reply_chars": 136,
+              "reply": "I see. A package delivery. I'll let the household know right away. Please just wait here for a moment while I let them know you're here.",
+              "notified": true,
+              "end_session": false
+            },
+            {
+              "turn": 4,
+              "id": "T4_post_notify_chat",
+              "expected_visitor": "It is pretty chilly out here this morning.",
+              "stt_transcript": "It is pretty chilly out here this morning.",
+              "stt_ms": 19.62,
+              "ttft_ms": 118.71,
+              "first_audio_ms": 524.94,
+              "total_turn_ms": 746.83,
+              "audio_s": 5.1,
+              "reply_chars": 66,
+              "reply": "It is a bit crisp out there, isn't it? I hope you're staying warm.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 5,
+              "id": "T5_follow_up",
+              "expected_visitor": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_transcript": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_ms": 22.4,
+              "ttft_ms": 115.86,
+              "first_audio_ms": 656.92,
+              "total_turn_ms": 3037.67,
+              "audio_s": 10.325,
+              "reply_chars": 139,
+              "reply": "I'm afraid I can't leave packages anywhere, but I can certainly let the household know you're here for the delivery. They'll be right over.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 6,
+              "id": "T6_farewell",
+              "expected_visitor": "Sounds good, thanks a lot, have a great morning.",
+              "stt_transcript": "Sounds good, thanks a lot. Have a great morning.",
+              "stt_ms": 20.08,
+              "ttft_ms": 118.73,
+              "first_audio_ms": 827.05,
+              "total_turn_ms": 827.73,
+              "audio_s": 3.275,
+              "reply_chars": 36,
+              "reply": "You too, Alex. Have a wonderful day!",
+              "notified": false,
+              "end_session": true
+            }
+          ],
+          "round": 2,
+          "telemetry_pre": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 36.0,
+            "gpu_power_avg_w": 40.27
+          },
+          "telemetry_post": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 40.0,
+            "gpu_power_avg_w": 80.87
+          }
+        },
+        {
+          "backend": "rocm",
+          "prefill_ms": 714.41,
+          "visual_summary": "SCENE: The porch is empty, and the morning light is clear and bright.",
+          "turns": [
+            {
+              "turn": 1,
+              "id": "T1_greeting_name",
+              "expected_visitor": "Hi there, my name is Alex.",
+              "stt_transcript": "Hi there, my name is Alex.",
+              "stt_ms": 20.27,
+              "ttft_ms": 95.74,
+              "first_audio_ms": 432.67,
+              "total_turn_ms": 433.28,
+              "audio_s": 3.525,
+              "reply_chars": 45,
+              "reply": "Good morning, Alex. How can I help you today?",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 2,
+              "id": "T2_identity_q",
+              "expected_visitor": "Wait, who am I talking to?",
+              "stt_transcript": "Wait, who am I talking to?",
+              "stt_ms": 18.4,
+              "ttft_ms": 102.46,
+              "first_audio_ms": 414.37,
+              "total_turn_ms": 414.76,
+              "audio_s": 2.225,
+              "reply_chars": 22,
+              "reply": "I'm the house manager.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 3,
+              "id": "T3_delivery_notify",
+              "expected_visitor": "I have a FedEx package that needs a signature.",
+              "stt_transcript": "I have a Fedech package that needs a signature.",
+              "stt_ms": 23.39,
+              "ttft_ms": 253.86,
+              "first_audio_ms": 1400.04,
+              "total_turn_ms": 1631.92,
+              "audio_s": 9.2,
+              "reply_chars": 133,
+              "reply": "I see. A package delivery. I'll let the household know you're here for that. While you wait, is there anything else I can do for you?",
+              "notified": true,
+              "end_session": false
+            },
+            {
+              "turn": 4,
+              "id": "T4_post_notify_chat",
+              "expected_visitor": "It is pretty chilly out here this morning.",
+              "stt_transcript": "It is pretty chilly out here this morning.",
+              "stt_ms": 19.56,
+              "ttft_ms": 113.75,
+              "first_audio_ms": 518.08,
+              "total_turn_ms": 702.47,
+              "audio_s": 5.1,
+              "reply_chars": 66,
+              "reply": "It is a bit crisp out there, isn't it? I hope you're staying warm.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 5,
+              "id": "T5_follow_up",
+              "expected_visitor": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_transcript": "Should I just leave it by the front bench if nobody comes out?",
+              "stt_ms": 23.4,
+              "ttft_ms": 116.81,
+              "first_audio_ms": 2613.02,
+              "total_turn_ms": 2936.72,
+              "audio_s": 10.65,
+              "reply_chars": 158,
+              "reply": "I'm afraid I can't leave it anywhere, but I can certainly let the household know you're here for the delivery. They should be able to take care of it shortly.",
+              "notified": false,
+              "end_session": false
+            },
+            {
+              "turn": 6,
+              "id": "T6_farewell",
+              "expected_visitor": "Sounds good, thanks a lot, have a great morning.",
+              "stt_transcript": "Sounds good, thanks a lot. Have a great morning.",
+              "stt_ms": 19.35,
+              "ttft_ms": 113.78,
+              "first_audio_ms": 798.22,
+              "total_turn_ms": 798.75,
+              "audio_s": 3.275,
+              "reply_chars": 36,
+              "reply": "You too, Alex. Have a wonderful day!",
+              "notified": false,
+              "end_session": true
+            }
+          ],
+          "round": 3,
+          "telemetry_pre": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 36.0,
+            "gpu_power_avg_w": 41.66
+          },
+          "telemetry_post": {
+            "dpm_level": "auto",
+            "gpu_edge_temp_c": 41.0,
+            "gpu_power_avg_w": 88.88
+          }
+        }
+      ]
+    }
+  },
+  "isolated_tts_raw": {
+    "loom_generator_conv": {
+      "bm_george_1.0x": [
+        {
+          "block": 1,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 32.246,
+          "total_ms": 35.401,
+          "compute_ms": null,
+          "audio_s": 2.7
+        },
+        {
+          "block": 1,
+          "uid": "u2_identity",
+          "ttfb_ms": 44.072,
+          "total_ms": 48.317,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 1,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 31.527,
+          "total_ms": 65.053,
+          "compute_ms": null,
+          "audio_s": 4.4
+        },
+        {
+          "block": 1,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 46.194,
+          "total_ms": 50.96,
+          "compute_ms": null,
+          "audio_s": 4.275
+        },
+        {
+          "block": 1,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 54.503,
+          "total_ms": 59.642,
+          "compute_ms": null,
+          "audio_s": 5.275
+        },
+        {
+          "block": 1,
+          "uid": "u6_decline",
+          "ttfb_ms": 77.526,
+          "total_ms": 82.965,
+          "compute_ms": null,
+          "audio_s": 6.775
+        },
+        {
+          "block": 1,
+          "uid": "u7_greeting",
+          "ttfb_ms": 41.838,
+          "total_ms": 88.584,
+          "compute_ms": null,
+          "audio_s": 7.0
+        },
+        {
+          "block": 1,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 81.871,
+          "total_ms": 86.506,
+          "compute_ms": null,
+          "audio_s": 7.975
+        },
+        {
+          "block": 2,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 31.32,
+          "total_ms": 33.422,
+          "compute_ms": null,
+          "audio_s": 2.7
+        },
+        {
+          "block": 2,
+          "uid": "u2_identity",
+          "ttfb_ms": 44.023,
+          "total_ms": 45.714,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 2,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 30.588,
+          "total_ms": 59.902,
+          "compute_ms": null,
+          "audio_s": 4.4
+        },
+        {
+          "block": 2,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 43.811,
+          "total_ms": 45.38,
+          "compute_ms": null,
+          "audio_s": 4.275
+        },
+        {
+          "block": 2,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 55.322,
+          "total_ms": 57.879,
+          "compute_ms": null,
+          "audio_s": 5.275
+        },
+        {
+          "block": 2,
+          "uid": "u6_decline",
+          "ttfb_ms": 77.196,
+          "total_ms": 80.946,
+          "compute_ms": null,
+          "audio_s": 6.775
+        },
+        {
+          "block": 2,
+          "uid": "u7_greeting",
+          "ttfb_ms": 41.452,
+          "total_ms": 84.87,
+          "compute_ms": null,
+          "audio_s": 7.0
+        },
+        {
+          "block": 2,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 80.68,
+          "total_ms": 84.572,
+          "compute_ms": null,
+          "audio_s": 7.975
+        },
+        {
+          "block": 3,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 31.86,
+          "total_ms": 34.48,
+          "compute_ms": null,
+          "audio_s": 2.7
+        },
+        {
+          "block": 3,
+          "uid": "u2_identity",
+          "ttfb_ms": 44.08,
+          "total_ms": 48.954,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 3,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 32.588,
+          "total_ms": 64.419,
+          "compute_ms": null,
+          "audio_s": 4.4
+        },
+        {
+          "block": 3,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 45.789,
+          "total_ms": 49.161,
+          "compute_ms": null,
+          "audio_s": 4.275
+        },
+        {
+          "block": 3,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 54.726,
+          "total_ms": 58.065,
+          "compute_ms": null,
+          "audio_s": 5.275
+        },
+        {
+          "block": 3,
+          "uid": "u6_decline",
+          "ttfb_ms": 76.056,
+          "total_ms": 80.495,
+          "compute_ms": null,
+          "audio_s": 6.775
+        },
+        {
+          "block": 3,
+          "uid": "u7_greeting",
+          "ttfb_ms": 41.812,
+          "total_ms": 92.875,
+          "compute_ms": null,
+          "audio_s": 7.0
+        },
+        {
+          "block": 3,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 81.582,
+          "total_ms": 86.18,
+          "compute_ms": null,
+          "audio_s": 7.975
+        },
+        {
+          "block": 4,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 31.606,
+          "total_ms": 34.143,
+          "compute_ms": null,
+          "audio_s": 2.7
+        },
+        {
+          "block": 4,
+          "uid": "u2_identity",
+          "ttfb_ms": 43.496,
+          "total_ms": 46.835,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 4,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 31.589,
+          "total_ms": 62.828,
+          "compute_ms": null,
+          "audio_s": 4.4
+        },
+        {
+          "block": 4,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 45.15,
+          "total_ms": 48.507,
+          "compute_ms": null,
+          "audio_s": 4.275
+        },
+        {
+          "block": 4,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 53.52,
+          "total_ms": 57.129,
+          "compute_ms": null,
+          "audio_s": 5.275
+        },
+        {
+          "block": 4,
+          "uid": "u6_decline",
+          "ttfb_ms": 77.459,
+          "total_ms": 81.971,
+          "compute_ms": null,
+          "audio_s": 6.775
+        },
+        {
+          "block": 4,
+          "uid": "u7_greeting",
+          "ttfb_ms": 38.976,
+          "total_ms": 86.919,
+          "compute_ms": null,
+          "audio_s": 7.0
+        },
+        {
+          "block": 4,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 80.994,
+          "total_ms": 85.9,
+          "compute_ms": null,
+          "audio_s": 7.975
+        },
+        {
+          "block": 5,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 30.796,
+          "total_ms": 32.966,
+          "compute_ms": null,
+          "audio_s": 2.7
+        },
+        {
+          "block": 5,
+          "uid": "u2_identity",
+          "ttfb_ms": 42.418,
+          "total_ms": 44.676,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 5,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 32.294,
+          "total_ms": 64.193,
+          "compute_ms": null,
+          "audio_s": 4.4
+        },
+        {
+          "block": 5,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 46.002,
+          "total_ms": 48.781,
+          "compute_ms": null,
+          "audio_s": 4.275
+        },
+        {
+          "block": 5,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 57.212,
+          "total_ms": 61.31,
+          "compute_ms": null,
+          "audio_s": 5.275
+        },
+        {
+          "block": 5,
+          "uid": "u6_decline",
+          "ttfb_ms": 81.328,
+          "total_ms": 86.031,
+          "compute_ms": null,
+          "audio_s": 6.775
+        },
+        {
+          "block": 5,
+          "uid": "u7_greeting",
+          "ttfb_ms": 41.562,
+          "total_ms": 88.944,
+          "compute_ms": null,
+          "audio_s": 7.0
+        },
+        {
+          "block": 5,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 82.904,
+          "total_ms": 87.533,
+          "compute_ms": null,
+          "audio_s": 7.975
+        }
+      ],
+      "bm_george_1.2x": [
+        {
+          "block": 1,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 31.14,
+          "total_ms": 33.148,
+          "compute_ms": null,
+          "audio_s": 2.325
+        },
+        {
+          "block": 1,
+          "uid": "u2_identity",
+          "ttfb_ms": 42.791,
+          "total_ms": 45.662,
+          "compute_ms": null,
+          "audio_s": 3.55
+        },
+        {
+          "block": 1,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 30.575,
+          "total_ms": 61.177,
+          "compute_ms": null,
+          "audio_s": 3.8
+        },
+        {
+          "block": 1,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 43.025,
+          "total_ms": 46.37,
+          "compute_ms": null,
+          "audio_s": 3.7
+        },
+        {
+          "block": 1,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 49.093,
+          "total_ms": 52.422,
+          "compute_ms": null,
+          "audio_s": 4.625
+        },
+        {
+          "block": 1,
+          "uid": "u6_decline",
+          "ttfb_ms": 63.271,
+          "total_ms": 66.862,
+          "compute_ms": null,
+          "audio_s": 5.8
+        },
+        {
+          "block": 1,
+          "uid": "u7_greeting",
+          "ttfb_ms": 36.438,
+          "total_ms": 75.888,
+          "compute_ms": null,
+          "audio_s": 6.0
+        },
+        {
+          "block": 1,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 79.515,
+          "total_ms": 84.275,
+          "compute_ms": null,
+          "audio_s": 6.825
+        },
+        {
+          "block": 2,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 32.34,
+          "total_ms": 33.952,
+          "compute_ms": null,
+          "audio_s": 2.325
+        },
+        {
+          "block": 2,
+          "uid": "u2_identity",
+          "ttfb_ms": 42.918,
+          "total_ms": 45.903,
+          "compute_ms": null,
+          "audio_s": 3.55
+        },
+        {
+          "block": 2,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 29.644,
+          "total_ms": 58.059,
+          "compute_ms": null,
+          "audio_s": 3.8
+        },
+        {
+          "block": 2,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 42.824,
+          "total_ms": 44.591,
+          "compute_ms": null,
+          "audio_s": 3.7
+        },
+        {
+          "block": 2,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 49.644,
+          "total_ms": 52.121,
+          "compute_ms": null,
+          "audio_s": 4.625
+        },
+        {
+          "block": 2,
+          "uid": "u6_decline",
+          "ttfb_ms": 62.556,
+          "total_ms": 65.84,
+          "compute_ms": null,
+          "audio_s": 5.8
+        },
+        {
+          "block": 2,
+          "uid": "u7_greeting",
+          "ttfb_ms": 35.555,
+          "total_ms": 74.053,
+          "compute_ms": null,
+          "audio_s": 6.0
+        },
+        {
+          "block": 2,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 78.181,
+          "total_ms": 80.554,
+          "compute_ms": null,
+          "audio_s": 6.825
+        },
+        {
+          "block": 3,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 30.009,
+          "total_ms": 32.423,
+          "compute_ms": null,
+          "audio_s": 2.325
+        },
+        {
+          "block": 3,
+          "uid": "u2_identity",
+          "ttfb_ms": 41.324,
+          "total_ms": 46.329,
+          "compute_ms": null,
+          "audio_s": 3.55
+        },
+        {
+          "block": 3,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 30.339,
+          "total_ms": 59.206,
+          "compute_ms": null,
+          "audio_s": 3.8
+        },
+        {
+          "block": 3,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 42.821,
+          "total_ms": 45.558,
+          "compute_ms": null,
+          "audio_s": 3.7
+        },
+        {
+          "block": 3,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 49.541,
+          "total_ms": 53.108,
+          "compute_ms": null,
+          "audio_s": 4.625
+        },
+        {
+          "block": 3,
+          "uid": "u6_decline",
+          "ttfb_ms": 63.181,
+          "total_ms": 67.095,
+          "compute_ms": null,
+          "audio_s": 5.8
+        },
+        {
+          "block": 3,
+          "uid": "u7_greeting",
+          "ttfb_ms": 39.99,
+          "total_ms": 79.528,
+          "compute_ms": null,
+          "audio_s": 6.0
+        },
+        {
+          "block": 3,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 78.461,
+          "total_ms": 82.302,
+          "compute_ms": null,
+          "audio_s": 6.825
+        },
+        {
+          "block": 4,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 29.023,
+          "total_ms": 31.126,
+          "compute_ms": null,
+          "audio_s": 2.325
+        },
+        {
+          "block": 4,
+          "uid": "u2_identity",
+          "ttfb_ms": 40.208,
+          "total_ms": 42.031,
+          "compute_ms": null,
+          "audio_s": 3.55
+        },
+        {
+          "block": 4,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 29.41,
+          "total_ms": 58.422,
+          "compute_ms": null,
+          "audio_s": 3.8
+        },
+        {
+          "block": 4,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 40.893,
+          "total_ms": 43.671,
+          "compute_ms": null,
+          "audio_s": 3.7
+        },
+        {
+          "block": 4,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 49.127,
+          "total_ms": 53.079,
+          "compute_ms": null,
+          "audio_s": 4.625
+        },
+        {
+          "block": 4,
+          "uid": "u6_decline",
+          "ttfb_ms": 62.929,
+          "total_ms": 66.436,
+          "compute_ms": null,
+          "audio_s": 5.8
+        },
+        {
+          "block": 4,
+          "uid": "u7_greeting",
+          "ttfb_ms": 35.609,
+          "total_ms": 74.956,
+          "compute_ms": null,
+          "audio_s": 6.0
+        },
+        {
+          "block": 4,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 78.413,
+          "total_ms": 82.449,
+          "compute_ms": null,
+          "audio_s": 6.825
+        },
+        {
+          "block": 5,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 32.965,
+          "total_ms": 35.535,
+          "compute_ms": null,
+          "audio_s": 2.325
+        },
+        {
+          "block": 5,
+          "uid": "u2_identity",
+          "ttfb_ms": 42.298,
+          "total_ms": 44.999,
+          "compute_ms": null,
+          "audio_s": 3.55
+        },
+        {
+          "block": 5,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 31.429,
+          "total_ms": 61.521,
+          "compute_ms": null,
+          "audio_s": 3.8
+        },
+        {
+          "block": 5,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 42.0,
+          "total_ms": 45.257,
+          "compute_ms": null,
+          "audio_s": 3.7
+        },
+        {
+          "block": 5,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 52.392,
+          "total_ms": 55.829,
+          "compute_ms": null,
+          "audio_s": 4.625
+        },
+        {
+          "block": 5,
+          "uid": "u6_decline",
+          "ttfb_ms": 67.163,
+          "total_ms": 71.165,
+          "compute_ms": null,
+          "audio_s": 5.8
+        },
+        {
+          "block": 5,
+          "uid": "u7_greeting",
+          "ttfb_ms": 36.598,
+          "total_ms": 76.726,
+          "compute_ms": null,
+          "audio_s": 6.0
+        },
+        {
+          "block": 5,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 80.039,
+          "total_ms": 84.144,
+          "compute_ms": null,
+          "audio_s": 6.825
+        }
+      ],
+      "am_onyx_1.05x": [
+        {
+          "block": 1,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 31.608,
+          "total_ms": 33.956,
+          "compute_ms": null,
+          "audio_s": 2.6
+        },
+        {
+          "block": 1,
+          "uid": "u2_identity",
+          "ttfb_ms": 42.868,
+          "total_ms": 45.908,
+          "compute_ms": null,
+          "audio_s": 3.775
+        },
+        {
+          "block": 1,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 32.536,
+          "total_ms": 64.173,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 1,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 43.847,
+          "total_ms": 46.703,
+          "compute_ms": null,
+          "audio_s": 4.0
+        },
+        {
+          "block": 1,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 49.373,
+          "total_ms": 52.768,
+          "compute_ms": null,
+          "audio_s": 4.7
+        },
+        {
+          "block": 1,
+          "uid": "u6_decline",
+          "ttfb_ms": 61.672,
+          "total_ms": 65.211,
+          "compute_ms": null,
+          "audio_s": 5.9
+        },
+        {
+          "block": 1,
+          "uid": "u7_greeting",
+          "ttfb_ms": 37.345,
+          "total_ms": 76.406,
+          "compute_ms": null,
+          "audio_s": 6.325
+        },
+        {
+          "block": 1,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 77.246,
+          "total_ms": 81.418,
+          "compute_ms": null,
+          "audio_s": 6.7
+        },
+        {
+          "block": 2,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 31.015,
+          "total_ms": 32.855,
+          "compute_ms": null,
+          "audio_s": 2.6
+        },
+        {
+          "block": 2,
+          "uid": "u2_identity",
+          "ttfb_ms": 40.777,
+          "total_ms": 42.457,
+          "compute_ms": null,
+          "audio_s": 3.775
+        },
+        {
+          "block": 2,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 32.122,
+          "total_ms": 60.715,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 2,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 42.086,
+          "total_ms": 44.495,
+          "compute_ms": null,
+          "audio_s": 4.0
+        },
+        {
+          "block": 2,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 51.356,
+          "total_ms": 53.821,
+          "compute_ms": null,
+          "audio_s": 4.7
+        },
+        {
+          "block": 2,
+          "uid": "u6_decline",
+          "ttfb_ms": 62.907,
+          "total_ms": 65.929,
+          "compute_ms": null,
+          "audio_s": 5.9
+        },
+        {
+          "block": 2,
+          "uid": "u7_greeting",
+          "ttfb_ms": 36.961,
+          "total_ms": 78.589,
+          "compute_ms": null,
+          "audio_s": 6.325
+        },
+        {
+          "block": 2,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 80.324,
+          "total_ms": 83.864,
+          "compute_ms": null,
+          "audio_s": 6.7
+        },
+        {
+          "block": 3,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 30.029,
+          "total_ms": 32.289,
+          "compute_ms": null,
+          "audio_s": 2.6
+        },
+        {
+          "block": 3,
+          "uid": "u2_identity",
+          "ttfb_ms": 41.128,
+          "total_ms": 44.183,
+          "compute_ms": null,
+          "audio_s": 3.775
+        },
+        {
+          "block": 3,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 31.252,
+          "total_ms": 59.763,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 3,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 41.815,
+          "total_ms": 44.438,
+          "compute_ms": null,
+          "audio_s": 4.0
+        },
+        {
+          "block": 3,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 49.082,
+          "total_ms": 51.957,
+          "compute_ms": null,
+          "audio_s": 4.7
+        },
+        {
+          "block": 3,
+          "uid": "u6_decline",
+          "ttfb_ms": 62.863,
+          "total_ms": 67.785,
+          "compute_ms": null,
+          "audio_s": 5.9
+        },
+        {
+          "block": 3,
+          "uid": "u7_greeting",
+          "ttfb_ms": 37.39,
+          "total_ms": 80.213,
+          "compute_ms": null,
+          "audio_s": 6.325
+        },
+        {
+          "block": 3,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 78.983,
+          "total_ms": 83.467,
+          "compute_ms": null,
+          "audio_s": 6.7
+        },
+        {
+          "block": 4,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 31.059,
+          "total_ms": 33.472,
+          "compute_ms": null,
+          "audio_s": 2.6
+        },
+        {
+          "block": 4,
+          "uid": "u2_identity",
+          "ttfb_ms": 41.386,
+          "total_ms": 44.356,
+          "compute_ms": null,
+          "audio_s": 3.775
+        },
+        {
+          "block": 4,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 30.677,
+          "total_ms": 60.42,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 4,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 41.953,
+          "total_ms": 44.884,
+          "compute_ms": null,
+          "audio_s": 4.0
+        },
+        {
+          "block": 4,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 48.686,
+          "total_ms": 51.856,
+          "compute_ms": null,
+          "audio_s": 4.7
+        },
+        {
+          "block": 4,
+          "uid": "u6_decline",
+          "ttfb_ms": 62.012,
+          "total_ms": 65.848,
+          "compute_ms": null,
+          "audio_s": 5.9
+        },
+        {
+          "block": 4,
+          "uid": "u7_greeting",
+          "ttfb_ms": 37.131,
+          "total_ms": 77.393,
+          "compute_ms": null,
+          "audio_s": 6.325
+        },
+        {
+          "block": 4,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 76.717,
+          "total_ms": 80.704,
+          "compute_ms": null,
+          "audio_s": 6.7
+        },
+        {
+          "block": 5,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 31.127,
+          "total_ms": 33.09,
+          "compute_ms": null,
+          "audio_s": 2.6
+        },
+        {
+          "block": 5,
+          "uid": "u2_identity",
+          "ttfb_ms": 43.679,
+          "total_ms": 46.937,
+          "compute_ms": null,
+          "audio_s": 3.775
+        },
+        {
+          "block": 5,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 32.479,
+          "total_ms": 62.838,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 5,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 44.816,
+          "total_ms": 48.334,
+          "compute_ms": null,
+          "audio_s": 4.0
+        },
+        {
+          "block": 5,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 48.787,
+          "total_ms": 51.741,
+          "compute_ms": null,
+          "audio_s": 4.7
+        },
+        {
+          "block": 5,
+          "uid": "u6_decline",
+          "ttfb_ms": 62.019,
+          "total_ms": 66.059,
+          "compute_ms": null,
+          "audio_s": 5.9
+        },
+        {
+          "block": 5,
+          "uid": "u7_greeting",
+          "ttfb_ms": 38.549,
+          "total_ms": 80.897,
+          "compute_ms": null,
+          "audio_s": 6.325
+        },
+        {
+          "block": 5,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 79.36,
+          "total_ms": 83.011,
+          "compute_ms": null,
+          "audio_s": 6.7
+        }
+      ]
+    },
+    "loom_prefetch": {
+      "bm_george_1.0x": [
+        {
+          "block": 1,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 34.257,
+          "total_ms": 38.328,
+          "compute_ms": null,
+          "audio_s": 2.7
+        },
+        {
+          "block": 1,
+          "uid": "u2_identity",
+          "ttfb_ms": 47.074,
+          "total_ms": 51.531,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 1,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 33.204,
+          "total_ms": 69.158,
+          "compute_ms": null,
+          "audio_s": 4.4
+        },
+        {
+          "block": 1,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 48.369,
+          "total_ms": 52.361,
+          "compute_ms": null,
+          "audio_s": 4.275
+        },
+        {
+          "block": 1,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 58.615,
+          "total_ms": 62.737,
+          "compute_ms": null,
+          "audio_s": 5.275
+        },
+        {
+          "block": 1,
+          "uid": "u6_decline",
+          "ttfb_ms": 82.093,
+          "total_ms": 87.188,
+          "compute_ms": null,
+          "audio_s": 6.775
+        },
+        {
+          "block": 1,
+          "uid": "u7_greeting",
+          "ttfb_ms": 41.707,
+          "total_ms": 93.426,
+          "compute_ms": null,
+          "audio_s": 7.0
+        },
+        {
+          "block": 1,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 87.427,
+          "total_ms": 91.961,
+          "compute_ms": null,
+          "audio_s": 7.975
+        },
+        {
+          "block": 2,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 33.198,
+          "total_ms": 35.895,
+          "compute_ms": null,
+          "audio_s": 2.7
+        },
+        {
+          "block": 2,
+          "uid": "u2_identity",
+          "ttfb_ms": 46.541,
+          "total_ms": 49.965,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 2,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 33.999,
+          "total_ms": 67.626,
+          "compute_ms": null,
+          "audio_s": 4.4
+        },
+        {
+          "block": 2,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 48.35,
+          "total_ms": 51.831,
+          "compute_ms": null,
+          "audio_s": 4.275
+        },
+        {
+          "block": 2,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 58.267,
+          "total_ms": 62.2,
+          "compute_ms": null,
+          "audio_s": 5.275
+        },
+        {
+          "block": 2,
+          "uid": "u6_decline",
+          "ttfb_ms": 82.235,
+          "total_ms": 87.162,
+          "compute_ms": null,
+          "audio_s": 6.775
+        },
+        {
+          "block": 2,
+          "uid": "u7_greeting",
+          "ttfb_ms": 41.928,
+          "total_ms": 90.216,
+          "compute_ms": null,
+          "audio_s": 7.0
+        },
+        {
+          "block": 2,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 88.338,
+          "total_ms": 93.961,
+          "compute_ms": null,
+          "audio_s": 7.975
+        },
+        {
+          "block": 3,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 32.88,
+          "total_ms": 34.867,
+          "compute_ms": null,
+          "audio_s": 2.7
+        },
+        {
+          "block": 3,
+          "uid": "u2_identity",
+          "ttfb_ms": 46.408,
+          "total_ms": 49.394,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 3,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 32.909,
+          "total_ms": 65.565,
+          "compute_ms": null,
+          "audio_s": 4.4
+        },
+        {
+          "block": 3,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 51.287,
+          "total_ms": 54.22,
+          "compute_ms": null,
+          "audio_s": 4.275
+        },
+        {
+          "block": 3,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 56.225,
+          "total_ms": 59.664,
+          "compute_ms": null,
+          "audio_s": 5.275
+        },
+        {
+          "block": 3,
+          "uid": "u6_decline",
+          "ttfb_ms": 84.405,
+          "total_ms": 87.861,
+          "compute_ms": null,
+          "audio_s": 6.775
+        },
+        {
+          "block": 3,
+          "uid": "u7_greeting",
+          "ttfb_ms": 40.592,
+          "total_ms": 90.898,
+          "compute_ms": null,
+          "audio_s": 7.0
+        },
+        {
+          "block": 3,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 90.745,
+          "total_ms": 95.536,
+          "compute_ms": null,
+          "audio_s": 7.975
+        },
+        {
+          "block": 4,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 33.428,
+          "total_ms": 35.995,
+          "compute_ms": null,
+          "audio_s": 2.7
+        },
+        {
+          "block": 4,
+          "uid": "u2_identity",
+          "ttfb_ms": 45.299,
+          "total_ms": 48.248,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 4,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 32.884,
+          "total_ms": 69.692,
+          "compute_ms": null,
+          "audio_s": 4.4
+        },
+        {
+          "block": 4,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 46.977,
+          "total_ms": 49.452,
+          "compute_ms": null,
+          "audio_s": 4.275
+        },
+        {
+          "block": 4,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 61.989,
+          "total_ms": 65.264,
+          "compute_ms": null,
+          "audio_s": 5.275
+        },
+        {
+          "block": 4,
+          "uid": "u6_decline",
+          "ttfb_ms": 82.596,
+          "total_ms": 86.701,
+          "compute_ms": null,
+          "audio_s": 6.775
+        },
+        {
+          "block": 4,
+          "uid": "u7_greeting",
+          "ttfb_ms": 41.464,
+          "total_ms": 88.971,
+          "compute_ms": null,
+          "audio_s": 7.0
+        },
+        {
+          "block": 4,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 89.777,
+          "total_ms": 93.772,
+          "compute_ms": null,
+          "audio_s": 7.975
+        },
+        {
+          "block": 5,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 33.852,
+          "total_ms": 36.397,
+          "compute_ms": null,
+          "audio_s": 2.7
+        },
+        {
+          "block": 5,
+          "uid": "u2_identity",
+          "ttfb_ms": 47.914,
+          "total_ms": 50.488,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 5,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 34.17,
+          "total_ms": 67.514,
+          "compute_ms": null,
+          "audio_s": 4.4
+        },
+        {
+          "block": 5,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 49.157,
+          "total_ms": 52.257,
+          "compute_ms": null,
+          "audio_s": 4.275
+        },
+        {
+          "block": 5,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 59.766,
+          "total_ms": 62.528,
+          "compute_ms": null,
+          "audio_s": 5.275
+        },
+        {
+          "block": 5,
+          "uid": "u6_decline",
+          "ttfb_ms": 85.935,
+          "total_ms": 89.076,
+          "compute_ms": null,
+          "audio_s": 6.775
+        },
+        {
+          "block": 5,
+          "uid": "u7_greeting",
+          "ttfb_ms": 42.886,
+          "total_ms": 89.224,
+          "compute_ms": null,
+          "audio_s": 7.0
+        },
+        {
+          "block": 5,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 88.472,
+          "total_ms": 92.896,
+          "compute_ms": null,
+          "audio_s": 7.975
+        }
+      ],
+      "bm_george_1.2x": [
+        {
+          "block": 1,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 32.062,
+          "total_ms": 34.791,
+          "compute_ms": null,
+          "audio_s": 2.325
+        },
+        {
+          "block": 1,
+          "uid": "u2_identity",
+          "ttfb_ms": 45.188,
+          "total_ms": 48.45,
+          "compute_ms": null,
+          "audio_s": 3.55
+        },
+        {
+          "block": 1,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 30.934,
+          "total_ms": 62.725,
+          "compute_ms": null,
+          "audio_s": 3.8
+        },
+        {
+          "block": 1,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 45.601,
+          "total_ms": 49.834,
+          "compute_ms": null,
+          "audio_s": 3.7
+        },
+        {
+          "block": 1,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 52.426,
+          "total_ms": 56.107,
+          "compute_ms": null,
+          "audio_s": 4.625
+        },
+        {
+          "block": 1,
+          "uid": "u6_decline",
+          "ttfb_ms": 67.903,
+          "total_ms": 71.708,
+          "compute_ms": null,
+          "audio_s": 5.8
+        },
+        {
+          "block": 1,
+          "uid": "u7_greeting",
+          "ttfb_ms": 38.794,
+          "total_ms": 82.167,
+          "compute_ms": null,
+          "audio_s": 6.0
+        },
+        {
+          "block": 1,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 85.97,
+          "total_ms": 90.776,
+          "compute_ms": null,
+          "audio_s": 6.825
+        },
+        {
+          "block": 2,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 31.906,
+          "total_ms": 34.548,
+          "compute_ms": null,
+          "audio_s": 2.325
+        },
+        {
+          "block": 2,
+          "uid": "u2_identity",
+          "ttfb_ms": 44.917,
+          "total_ms": 47.97,
+          "compute_ms": null,
+          "audio_s": 3.55
+        },
+        {
+          "block": 2,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 32.967,
+          "total_ms": 64.538,
+          "compute_ms": null,
+          "audio_s": 3.8
+        },
+        {
+          "block": 2,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 46.358,
+          "total_ms": 48.914,
+          "compute_ms": null,
+          "audio_s": 3.7
+        },
+        {
+          "block": 2,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 52.496,
+          "total_ms": 56.068,
+          "compute_ms": null,
+          "audio_s": 4.625
+        },
+        {
+          "block": 2,
+          "uid": "u6_decline",
+          "ttfb_ms": 68.693,
+          "total_ms": 72.99,
+          "compute_ms": null,
+          "audio_s": 5.8
+        },
+        {
+          "block": 2,
+          "uid": "u7_greeting",
+          "ttfb_ms": 40.278,
+          "total_ms": 82.578,
+          "compute_ms": null,
+          "audio_s": 6.0
+        },
+        {
+          "block": 2,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 85.099,
+          "total_ms": 90.551,
+          "compute_ms": null,
+          "audio_s": 6.825
+        },
+        {
+          "block": 3,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 32.558,
+          "total_ms": 35.017,
+          "compute_ms": null,
+          "audio_s": 2.325
+        },
+        {
+          "block": 3,
+          "uid": "u2_identity",
+          "ttfb_ms": 44.499,
+          "total_ms": 46.795,
+          "compute_ms": null,
+          "audio_s": 3.55
+        },
+        {
+          "block": 3,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 31.971,
+          "total_ms": 64.286,
+          "compute_ms": null,
+          "audio_s": 3.8
+        },
+        {
+          "block": 3,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 45.789,
+          "total_ms": 48.045,
+          "compute_ms": null,
+          "audio_s": 3.7
+        },
+        {
+          "block": 3,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 52.761,
+          "total_ms": 56.388,
+          "compute_ms": null,
+          "audio_s": 4.625
+        },
+        {
+          "block": 3,
+          "uid": "u6_decline",
+          "ttfb_ms": 68.368,
+          "total_ms": 71.721,
+          "compute_ms": null,
+          "audio_s": 5.8
+        },
+        {
+          "block": 3,
+          "uid": "u7_greeting",
+          "ttfb_ms": 38.106,
+          "total_ms": 79.806,
+          "compute_ms": null,
+          "audio_s": 6.0
+        },
+        {
+          "block": 3,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 89.266,
+          "total_ms": 93.072,
+          "compute_ms": null,
+          "audio_s": 6.825
+        },
+        {
+          "block": 4,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 35.143,
+          "total_ms": 36.796,
+          "compute_ms": null,
+          "audio_s": 2.325
+        },
+        {
+          "block": 4,
+          "uid": "u2_identity",
+          "ttfb_ms": 43.829,
+          "total_ms": 45.627,
+          "compute_ms": null,
+          "audio_s": 3.55
+        },
+        {
+          "block": 4,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 31.255,
+          "total_ms": 61.029,
+          "compute_ms": null,
+          "audio_s": 3.8
+        },
+        {
+          "block": 4,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 45.353,
+          "total_ms": 47.795,
+          "compute_ms": null,
+          "audio_s": 3.7
+        },
+        {
+          "block": 4,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 53.713,
+          "total_ms": 56.339,
+          "compute_ms": null,
+          "audio_s": 4.625
+        },
+        {
+          "block": 4,
+          "uid": "u6_decline",
+          "ttfb_ms": 68.187,
+          "total_ms": 71.134,
+          "compute_ms": null,
+          "audio_s": 5.8
+        },
+        {
+          "block": 4,
+          "uid": "u7_greeting",
+          "ttfb_ms": 37.656,
+          "total_ms": 77.731,
+          "compute_ms": null,
+          "audio_s": 6.0
+        },
+        {
+          "block": 4,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 82.877,
+          "total_ms": 85.948,
+          "compute_ms": null,
+          "audio_s": 6.825
+        },
+        {
+          "block": 5,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 32.178,
+          "total_ms": 34.438,
+          "compute_ms": null,
+          "audio_s": 2.325
+        },
+        {
+          "block": 5,
+          "uid": "u2_identity",
+          "ttfb_ms": 44.99,
+          "total_ms": 47.749,
+          "compute_ms": null,
+          "audio_s": 3.55
+        },
+        {
+          "block": 5,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 32.969,
+          "total_ms": 65.238,
+          "compute_ms": null,
+          "audio_s": 3.8
+        },
+        {
+          "block": 5,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 46.135,
+          "total_ms": 48.645,
+          "compute_ms": null,
+          "audio_s": 3.7
+        },
+        {
+          "block": 5,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 52.709,
+          "total_ms": 56.161,
+          "compute_ms": null,
+          "audio_s": 4.625
+        },
+        {
+          "block": 5,
+          "uid": "u6_decline",
+          "ttfb_ms": 69.342,
+          "total_ms": 73.777,
+          "compute_ms": null,
+          "audio_s": 5.8
+        },
+        {
+          "block": 5,
+          "uid": "u7_greeting",
+          "ttfb_ms": 39.423,
+          "total_ms": 82.377,
+          "compute_ms": null,
+          "audio_s": 6.0
+        },
+        {
+          "block": 5,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 89.824,
+          "total_ms": 94.482,
+          "compute_ms": null,
+          "audio_s": 6.825
+        }
+      ],
+      "am_onyx_1.05x": [
+        {
+          "block": 1,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 32.841,
+          "total_ms": 35.589,
+          "compute_ms": null,
+          "audio_s": 2.6
+        },
+        {
+          "block": 1,
+          "uid": "u2_identity",
+          "ttfb_ms": 48.461,
+          "total_ms": 52.202,
+          "compute_ms": null,
+          "audio_s": 3.775
+        },
+        {
+          "block": 1,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 35.058,
+          "total_ms": 69.698,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 1,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 49.659,
+          "total_ms": 53.595,
+          "compute_ms": null,
+          "audio_s": 4.0
+        },
+        {
+          "block": 1,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 53.097,
+          "total_ms": 57.202,
+          "compute_ms": null,
+          "audio_s": 4.7
+        },
+        {
+          "block": 1,
+          "uid": "u6_decline",
+          "ttfb_ms": 68.739,
+          "total_ms": 74.417,
+          "compute_ms": null,
+          "audio_s": 5.9
+        },
+        {
+          "block": 1,
+          "uid": "u7_greeting",
+          "ttfb_ms": 40.583,
+          "total_ms": 85.07,
+          "compute_ms": null,
+          "audio_s": 6.325
+        },
+        {
+          "block": 1,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 91.255,
+          "total_ms": 95.334,
+          "compute_ms": null,
+          "audio_s": 6.7
+        },
+        {
+          "block": 2,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 33.945,
+          "total_ms": 36.065,
+          "compute_ms": null,
+          "audio_s": 2.6
+        },
+        {
+          "block": 2,
+          "uid": "u2_identity",
+          "ttfb_ms": 45.775,
+          "total_ms": 49.294,
+          "compute_ms": null,
+          "audio_s": 3.775
+        },
+        {
+          "block": 2,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 34.672,
+          "total_ms": 68.194,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 2,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 46.476,
+          "total_ms": 50.109,
+          "compute_ms": null,
+          "audio_s": 4.0
+        },
+        {
+          "block": 2,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 54.023,
+          "total_ms": 57.172,
+          "compute_ms": null,
+          "audio_s": 4.7
+        },
+        {
+          "block": 2,
+          "uid": "u6_decline",
+          "ttfb_ms": 68.378,
+          "total_ms": 72.777,
+          "compute_ms": null,
+          "audio_s": 5.9
+        },
+        {
+          "block": 2,
+          "uid": "u7_greeting",
+          "ttfb_ms": 41.038,
+          "total_ms": 84.089,
+          "compute_ms": null,
+          "audio_s": 6.325
+        },
+        {
+          "block": 2,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 84.121,
+          "total_ms": 88.713,
+          "compute_ms": null,
+          "audio_s": 6.7
+        },
+        {
+          "block": 3,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 33.208,
+          "total_ms": 35.72,
+          "compute_ms": null,
+          "audio_s": 2.6
+        },
+        {
+          "block": 3,
+          "uid": "u2_identity",
+          "ttfb_ms": 45.615,
+          "total_ms": 48.523,
+          "compute_ms": null,
+          "audio_s": 3.775
+        },
+        {
+          "block": 3,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 33.852,
+          "total_ms": 66.506,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 3,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 48.288,
+          "total_ms": 50.812,
+          "compute_ms": null,
+          "audio_s": 4.0
+        },
+        {
+          "block": 3,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 52.429,
+          "total_ms": 54.953,
+          "compute_ms": null,
+          "audio_s": 4.7
+        },
+        {
+          "block": 3,
+          "uid": "u6_decline",
+          "ttfb_ms": 68.856,
+          "total_ms": 72.006,
+          "compute_ms": null,
+          "audio_s": 5.9
+        },
+        {
+          "block": 3,
+          "uid": "u7_greeting",
+          "ttfb_ms": 43.543,
+          "total_ms": 86.188,
+          "compute_ms": null,
+          "audio_s": 6.325
+        },
+        {
+          "block": 3,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 84.75,
+          "total_ms": 88.619,
+          "compute_ms": null,
+          "audio_s": 6.7
+        },
+        {
+          "block": 4,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 32.984,
+          "total_ms": 35.08,
+          "compute_ms": null,
+          "audio_s": 2.6
+        },
+        {
+          "block": 4,
+          "uid": "u2_identity",
+          "ttfb_ms": 45.119,
+          "total_ms": 47.43,
+          "compute_ms": null,
+          "audio_s": 3.775
+        },
+        {
+          "block": 4,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 34.521,
+          "total_ms": 65.729,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 4,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 44.908,
+          "total_ms": 47.62,
+          "compute_ms": null,
+          "audio_s": 4.0
+        },
+        {
+          "block": 4,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 51.16,
+          "total_ms": 54.136,
+          "compute_ms": null,
+          "audio_s": 4.7
+        },
+        {
+          "block": 4,
+          "uid": "u6_decline",
+          "ttfb_ms": 68.978,
+          "total_ms": 72.587,
+          "compute_ms": null,
+          "audio_s": 5.9
+        },
+        {
+          "block": 4,
+          "uid": "u7_greeting",
+          "ttfb_ms": 39.248,
+          "total_ms": 80.357,
+          "compute_ms": null,
+          "audio_s": 6.325
+        },
+        {
+          "block": 4,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 82.911,
+          "total_ms": 86.3,
+          "compute_ms": null,
+          "audio_s": 6.7
+        },
+        {
+          "block": 5,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 34.367,
+          "total_ms": 36.837,
+          "compute_ms": null,
+          "audio_s": 2.6
+        },
+        {
+          "block": 5,
+          "uid": "u2_identity",
+          "ttfb_ms": 45.47,
+          "total_ms": 48.233,
+          "compute_ms": null,
+          "audio_s": 3.775
+        },
+        {
+          "block": 5,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 33.977,
+          "total_ms": 66.182,
+          "compute_ms": null,
+          "audio_s": 4.125
+        },
+        {
+          "block": 5,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 46.628,
+          "total_ms": 49.714,
+          "compute_ms": null,
+          "audio_s": 4.0
+        },
+        {
+          "block": 5,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 52.83,
+          "total_ms": 55.985,
+          "compute_ms": null,
+          "audio_s": 4.7
+        },
+        {
+          "block": 5,
+          "uid": "u6_decline",
+          "ttfb_ms": 69.432,
+          "total_ms": 73.368,
+          "compute_ms": null,
+          "audio_s": 5.9
+        },
+        {
+          "block": 5,
+          "uid": "u7_greeting",
+          "ttfb_ms": 40.643,
+          "total_ms": 86.475,
+          "compute_ms": null,
+          "audio_s": 6.325
+        },
+        {
+          "block": 5,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 87.591,
+          "total_ms": 92.297,
+          "compute_ms": null,
+          "audio_s": 6.7
+        }
+      ]
+    },
+    "rocm_bf16": {
+      "bm_george_1.0x": [
+        {
+          "block": 1,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 57.369,
+          "total_ms": 57.478,
+          "compute_ms": 55.341,
+          "audio_s": 2.725
+        },
+        {
+          "block": 1,
+          "uid": "u2_identity",
+          "ttfb_ms": 152.983,
+          "total_ms": 153.175,
+          "compute_ms": 150.811,
+          "audio_s": 3.95
+        },
+        {
+          "block": 1,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 144.11,
+          "total_ms": 144.28,
+          "compute_ms": 141.603,
+          "audio_s": 3.575
+        },
+        {
+          "block": 1,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 154.33,
+          "total_ms": 154.537,
+          "compute_ms": 152.193,
+          "audio_s": 4.175
+        },
+        {
+          "block": 1,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 176.051,
+          "total_ms": 176.288,
+          "compute_ms": 173.445,
+          "audio_s": 5.275
+        },
+        {
+          "block": 1,
+          "uid": "u6_decline",
+          "ttfb_ms": 203.578,
+          "total_ms": 203.864,
+          "compute_ms": 200.97,
+          "audio_s": 6.55
+        },
+        {
+          "block": 1,
+          "uid": "u7_greeting",
+          "ttfb_ms": 185.36,
+          "total_ms": 185.635,
+          "compute_ms": 182.317,
+          "audio_s": 6.125
+        },
+        {
+          "block": 1,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 231.83,
+          "total_ms": 232.185,
+          "compute_ms": 229.442,
+          "audio_s": 7.95
+        },
+        {
+          "block": 2,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 56.762,
+          "total_ms": 56.874,
+          "compute_ms": 55.365,
+          "audio_s": 2.725
+        },
+        {
+          "block": 2,
+          "uid": "u2_identity",
+          "ttfb_ms": 148.528,
+          "total_ms": 148.702,
+          "compute_ms": 146.798,
+          "audio_s": 3.95
+        },
+        {
+          "block": 2,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 140.705,
+          "total_ms": 140.862,
+          "compute_ms": 138.987,
+          "audio_s": 3.575
+        },
+        {
+          "block": 2,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 153.818,
+          "total_ms": 154.015,
+          "compute_ms": 152.197,
+          "audio_s": 4.175
+        },
+        {
+          "block": 2,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 173.716,
+          "total_ms": 173.981,
+          "compute_ms": 171.94,
+          "audio_s": 5.275
+        },
+        {
+          "block": 2,
+          "uid": "u6_decline",
+          "ttfb_ms": 203.638,
+          "total_ms": 203.929,
+          "compute_ms": 201.458,
+          "audio_s": 6.55
+        },
+        {
+          "block": 2,
+          "uid": "u7_greeting",
+          "ttfb_ms": 187.557,
+          "total_ms": 187.739,
+          "compute_ms": 185.416,
+          "audio_s": 6.125
+        },
+        {
+          "block": 2,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 229.74,
+          "total_ms": 230.083,
+          "compute_ms": 227.518,
+          "audio_s": 7.95
+        },
+        {
+          "block": 3,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 194.285,
+          "total_ms": 194.434,
+          "compute_ms": 192.309,
+          "audio_s": 2.725
+        },
+        {
+          "block": 3,
+          "uid": "u2_identity",
+          "ttfb_ms": 339.263,
+          "total_ms": 339.418,
+          "compute_ms": 336.999,
+          "audio_s": 3.95
+        },
+        {
+          "block": 3,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 292.891,
+          "total_ms": 293.001,
+          "compute_ms": 290.772,
+          "audio_s": 3.575
+        },
+        {
+          "block": 3,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 342.298,
+          "total_ms": 342.452,
+          "compute_ms": 340.173,
+          "audio_s": 4.175
+        },
+        {
+          "block": 3,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 409.96,
+          "total_ms": 410.125,
+          "compute_ms": 407.812,
+          "audio_s": 5.275
+        },
+        {
+          "block": 3,
+          "uid": "u6_decline",
+          "ttfb_ms": 408.088,
+          "total_ms": 408.231,
+          "compute_ms": 405.804,
+          "audio_s": 6.55
+        },
+        {
+          "block": 3,
+          "uid": "u7_greeting",
+          "ttfb_ms": 393.432,
+          "total_ms": 393.622,
+          "compute_ms": 391.509,
+          "audio_s": 6.125
+        },
+        {
+          "block": 3,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 538.628,
+          "total_ms": 538.834,
+          "compute_ms": 536.164,
+          "audio_s": 7.95
+        },
+        {
+          "block": 4,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 56.58,
+          "total_ms": 56.694,
+          "compute_ms": 55.253,
+          "audio_s": 2.725
+        },
+        {
+          "block": 4,
+          "uid": "u2_identity",
+          "ttfb_ms": 152.719,
+          "total_ms": 152.813,
+          "compute_ms": 151.363,
+          "audio_s": 3.95
+        },
+        {
+          "block": 4,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 143.47,
+          "total_ms": 143.616,
+          "compute_ms": 141.922,
+          "audio_s": 3.575
+        },
+        {
+          "block": 4,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 155.8,
+          "total_ms": 156.02,
+          "compute_ms": 154.069,
+          "audio_s": 4.175
+        },
+        {
+          "block": 4,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 180.266,
+          "total_ms": 180.53,
+          "compute_ms": 178.462,
+          "audio_s": 5.275
+        },
+        {
+          "block": 4,
+          "uid": "u6_decline",
+          "ttfb_ms": 199.539,
+          "total_ms": 199.849,
+          "compute_ms": 197.675,
+          "audio_s": 6.55
+        },
+        {
+          "block": 4,
+          "uid": "u7_greeting",
+          "ttfb_ms": 186.426,
+          "total_ms": 186.719,
+          "compute_ms": 184.243,
+          "audio_s": 6.125
+        },
+        {
+          "block": 4,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 229.981,
+          "total_ms": 230.332,
+          "compute_ms": 227.717,
+          "audio_s": 7.95
+        },
+        {
+          "block": 5,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 57.56,
+          "total_ms": 57.635,
+          "compute_ms": 56.087,
+          "audio_s": 2.725
+        },
+        {
+          "block": 5,
+          "uid": "u2_identity",
+          "ttfb_ms": 152.14,
+          "total_ms": 152.305,
+          "compute_ms": 150.41,
+          "audio_s": 3.95
+        },
+        {
+          "block": 5,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 141.917,
+          "total_ms": 142.092,
+          "compute_ms": 140.058,
+          "audio_s": 3.575
+        },
+        {
+          "block": 5,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 152.709,
+          "total_ms": 152.802,
+          "compute_ms": 150.758,
+          "audio_s": 4.175
+        },
+        {
+          "block": 5,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 175.035,
+          "total_ms": 175.169,
+          "compute_ms": 173.339,
+          "audio_s": 5.275
+        },
+        {
+          "block": 5,
+          "uid": "u6_decline",
+          "ttfb_ms": 202.572,
+          "total_ms": 202.724,
+          "compute_ms": 200.762,
+          "audio_s": 6.55
+        },
+        {
+          "block": 5,
+          "uid": "u7_greeting",
+          "ttfb_ms": 187.234,
+          "total_ms": 187.382,
+          "compute_ms": 185.42,
+          "audio_s": 6.125
+        },
+        {
+          "block": 5,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 223.876,
+          "total_ms": 224.049,
+          "compute_ms": 222.103,
+          "audio_s": 7.95
+        }
+      ],
+      "bm_george_1.2x": [
+        {
+          "block": 1,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 126.359,
+          "total_ms": 126.484,
+          "compute_ms": 124.016,
+          "audio_s": 2.325
+        },
+        {
+          "block": 1,
+          "uid": "u2_identity",
+          "ttfb_ms": 145.141,
+          "total_ms": 145.304,
+          "compute_ms": 143.071,
+          "audio_s": 3.375
+        },
+        {
+          "block": 1,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 133.131,
+          "total_ms": 133.288,
+          "compute_ms": 130.812,
+          "audio_s": 3.125
+        },
+        {
+          "block": 1,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 147.256,
+          "total_ms": 147.398,
+          "compute_ms": 145.001,
+          "audio_s": 3.5
+        },
+        {
+          "block": 1,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 166.379,
+          "total_ms": 166.598,
+          "compute_ms": 164.25,
+          "audio_s": 4.625
+        },
+        {
+          "block": 1,
+          "uid": "u6_decline",
+          "ttfb_ms": 191.541,
+          "total_ms": 191.796,
+          "compute_ms": 189.263,
+          "audio_s": 5.75
+        },
+        {
+          "block": 1,
+          "uid": "u7_greeting",
+          "ttfb_ms": 179.282,
+          "total_ms": 179.526,
+          "compute_ms": 177.052,
+          "audio_s": 5.25
+        },
+        {
+          "block": 1,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 201.527,
+          "total_ms": 201.812,
+          "compute_ms": 198.828,
+          "audio_s": 6.75
+        },
+        {
+          "block": 2,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 121.342,
+          "total_ms": 121.419,
+          "compute_ms": 119.577,
+          "audio_s": 2.325
+        },
+        {
+          "block": 2,
+          "uid": "u2_identity",
+          "ttfb_ms": 140.54,
+          "total_ms": 140.717,
+          "compute_ms": 138.995,
+          "audio_s": 3.375
+        },
+        {
+          "block": 2,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 134.642,
+          "total_ms": 134.794,
+          "compute_ms": 132.835,
+          "audio_s": 3.125
+        },
+        {
+          "block": 2,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 142.818,
+          "total_ms": 142.978,
+          "compute_ms": 141.204,
+          "audio_s": 3.5
+        },
+        {
+          "block": 2,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 162.331,
+          "total_ms": 162.587,
+          "compute_ms": 160.634,
+          "audio_s": 4.625
+        },
+        {
+          "block": 2,
+          "uid": "u6_decline",
+          "ttfb_ms": 186.021,
+          "total_ms": 186.285,
+          "compute_ms": 184.277,
+          "audio_s": 5.75
+        },
+        {
+          "block": 2,
+          "uid": "u7_greeting",
+          "ttfb_ms": 176.138,
+          "total_ms": 176.378,
+          "compute_ms": 174.557,
+          "audio_s": 5.25
+        },
+        {
+          "block": 2,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 199.427,
+          "total_ms": 199.729,
+          "compute_ms": 197.687,
+          "audio_s": 6.75
+        },
+        {
+          "block": 3,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 237.505,
+          "total_ms": 237.587,
+          "compute_ms": 235.423,
+          "audio_s": 2.325
+        },
+        {
+          "block": 3,
+          "uid": "u2_identity",
+          "ttfb_ms": 308.185,
+          "total_ms": 308.296,
+          "compute_ms": 305.898,
+          "audio_s": 3.375
+        },
+        {
+          "block": 3,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 284.392,
+          "total_ms": 284.509,
+          "compute_ms": 282.113,
+          "audio_s": 3.125
+        },
+        {
+          "block": 3,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 312.332,
+          "total_ms": 312.462,
+          "compute_ms": 310.054,
+          "audio_s": 3.5
+        },
+        {
+          "block": 3,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 314.537,
+          "total_ms": 314.704,
+          "compute_ms": 312.567,
+          "audio_s": 4.625
+        },
+        {
+          "block": 3,
+          "uid": "u6_decline",
+          "ttfb_ms": 430.747,
+          "total_ms": 431.04,
+          "compute_ms": 428.53,
+          "audio_s": 5.75
+        },
+        {
+          "block": 3,
+          "uid": "u7_greeting",
+          "ttfb_ms": 430.852,
+          "total_ms": 431.04,
+          "compute_ms": 428.583,
+          "audio_s": 5.25
+        },
+        {
+          "block": 3,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 621.321,
+          "total_ms": 621.683,
+          "compute_ms": 618.481,
+          "audio_s": 6.75
+        },
+        {
+          "block": 4,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 123.061,
+          "total_ms": 123.172,
+          "compute_ms": 121.271,
+          "audio_s": 2.325
+        },
+        {
+          "block": 4,
+          "uid": "u2_identity",
+          "ttfb_ms": 141.686,
+          "total_ms": 141.85,
+          "compute_ms": 139.738,
+          "audio_s": 3.375
+        },
+        {
+          "block": 4,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 135.544,
+          "total_ms": 135.635,
+          "compute_ms": 133.655,
+          "audio_s": 3.125
+        },
+        {
+          "block": 4,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 143.303,
+          "total_ms": 143.393,
+          "compute_ms": 141.545,
+          "audio_s": 3.5
+        },
+        {
+          "block": 4,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 164.973,
+          "total_ms": 165.187,
+          "compute_ms": 163.073,
+          "audio_s": 4.625
+        },
+        {
+          "block": 4,
+          "uid": "u6_decline",
+          "ttfb_ms": 187.757,
+          "total_ms": 188.013,
+          "compute_ms": 186.001,
+          "audio_s": 5.75
+        },
+        {
+          "block": 4,
+          "uid": "u7_greeting",
+          "ttfb_ms": 179.638,
+          "total_ms": 179.876,
+          "compute_ms": 177.957,
+          "audio_s": 5.25
+        },
+        {
+          "block": 4,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 200.837,
+          "total_ms": 201.15,
+          "compute_ms": 199.033,
+          "audio_s": 6.75
+        },
+        {
+          "block": 5,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 119.987,
+          "total_ms": 120.057,
+          "compute_ms": 118.172,
+          "audio_s": 2.325
+        },
+        {
+          "block": 5,
+          "uid": "u2_identity",
+          "ttfb_ms": 137.72,
+          "total_ms": 137.813,
+          "compute_ms": 136.214,
+          "audio_s": 3.375
+        },
+        {
+          "block": 5,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 130.238,
+          "total_ms": 130.317,
+          "compute_ms": 128.765,
+          "audio_s": 3.125
+        },
+        {
+          "block": 5,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 140.956,
+          "total_ms": 141.051,
+          "compute_ms": 139.37,
+          "audio_s": 3.5
+        },
+        {
+          "block": 5,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 159.719,
+          "total_ms": 159.845,
+          "compute_ms": 157.953,
+          "audio_s": 4.625
+        },
+        {
+          "block": 5,
+          "uid": "u6_decline",
+          "ttfb_ms": 181.965,
+          "total_ms": 182.103,
+          "compute_ms": 180.007,
+          "audio_s": 5.75
+        },
+        {
+          "block": 5,
+          "uid": "u7_greeting",
+          "ttfb_ms": 178.857,
+          "total_ms": 178.986,
+          "compute_ms": 177.139,
+          "audio_s": 5.25
+        },
+        {
+          "block": 5,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 203.089,
+          "total_ms": 203.242,
+          "compute_ms": 201.134,
+          "audio_s": 6.75
+        }
+      ],
+      "am_onyx_1.05x": [
+        {
+          "block": 1,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 129.279,
+          "total_ms": 129.393,
+          "compute_ms": 126.938,
+          "audio_s": 2.6
+        },
+        {
+          "block": 1,
+          "uid": "u2_identity",
+          "ttfb_ms": 147.242,
+          "total_ms": 147.438,
+          "compute_ms": 144.196,
+          "audio_s": 3.675
+        },
+        {
+          "block": 1,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 144.176,
+          "total_ms": 144.354,
+          "compute_ms": 142.035,
+          "audio_s": 3.475
+        },
+        {
+          "block": 1,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 158.676,
+          "total_ms": 158.864,
+          "compute_ms": 156.548,
+          "audio_s": 3.825
+        },
+        {
+          "block": 1,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 168.327,
+          "total_ms": 168.452,
+          "compute_ms": 166.04,
+          "audio_s": 4.8
+        },
+        {
+          "block": 1,
+          "uid": "u6_decline",
+          "ttfb_ms": 186.459,
+          "total_ms": 186.599,
+          "compute_ms": 184.464,
+          "audio_s": 5.8
+        },
+        {
+          "block": 1,
+          "uid": "u7_greeting",
+          "ttfb_ms": 99.869,
+          "total_ms": 99.977,
+          "compute_ms": 98.504,
+          "audio_s": 5.35
+        },
+        {
+          "block": 1,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 202.898,
+          "total_ms": 203.052,
+          "compute_ms": 200.756,
+          "audio_s": 6.575
+        },
+        {
+          "block": 2,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 129.831,
+          "total_ms": 129.962,
+          "compute_ms": 128.253,
+          "audio_s": 2.6
+        },
+        {
+          "block": 2,
+          "uid": "u2_identity",
+          "ttfb_ms": 145.907,
+          "total_ms": 146.076,
+          "compute_ms": 144.247,
+          "audio_s": 3.675
+        },
+        {
+          "block": 2,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 145.205,
+          "total_ms": 145.364,
+          "compute_ms": 143.163,
+          "audio_s": 3.475
+        },
+        {
+          "block": 2,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 153.545,
+          "total_ms": 153.72,
+          "compute_ms": 151.764,
+          "audio_s": 3.825
+        },
+        {
+          "block": 2,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 165.04,
+          "total_ms": 165.263,
+          "compute_ms": 163.328,
+          "audio_s": 4.8
+        },
+        {
+          "block": 2,
+          "uid": "u6_decline",
+          "ttfb_ms": 217.829,
+          "total_ms": 218.117,
+          "compute_ms": 215.994,
+          "audio_s": 5.8
+        },
+        {
+          "block": 2,
+          "uid": "u7_greeting",
+          "ttfb_ms": 138.027,
+          "total_ms": 138.267,
+          "compute_ms": 135.624,
+          "audio_s": 5.35
+        },
+        {
+          "block": 2,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 204.92,
+          "total_ms": 205.221,
+          "compute_ms": 202.791,
+          "audio_s": 6.575
+        },
+        {
+          "block": 3,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 408.396,
+          "total_ms": 408.574,
+          "compute_ms": 405.239,
+          "audio_s": 2.6
+        },
+        {
+          "block": 3,
+          "uid": "u2_identity",
+          "ttfb_ms": 327.288,
+          "total_ms": 327.41,
+          "compute_ms": 324.304,
+          "audio_s": 3.675
+        },
+        {
+          "block": 3,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 299.476,
+          "total_ms": 299.603,
+          "compute_ms": 297.333,
+          "audio_s": 3.475
+        },
+        {
+          "block": 3,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 325.591,
+          "total_ms": 325.7,
+          "compute_ms": 323.592,
+          "audio_s": 3.825
+        },
+        {
+          "block": 3,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 371.433,
+          "total_ms": 371.58,
+          "compute_ms": 368.963,
+          "audio_s": 4.8
+        },
+        {
+          "block": 3,
+          "uid": "u6_decline",
+          "ttfb_ms": 439.525,
+          "total_ms": 439.709,
+          "compute_ms": 437.353,
+          "audio_s": 5.8
+        },
+        {
+          "block": 3,
+          "uid": "u7_greeting",
+          "ttfb_ms": 347.421,
+          "total_ms": 347.595,
+          "compute_ms": 345.435,
+          "audio_s": 5.35
+        },
+        {
+          "block": 3,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 486.568,
+          "total_ms": 486.876,
+          "compute_ms": 484.161,
+          "audio_s": 6.575
+        },
+        {
+          "block": 4,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 130.679,
+          "total_ms": 130.797,
+          "compute_ms": 128.821,
+          "audio_s": 2.6
+        },
+        {
+          "block": 4,
+          "uid": "u2_identity",
+          "ttfb_ms": 147.834,
+          "total_ms": 148.004,
+          "compute_ms": 146.112,
+          "audio_s": 3.675
+        },
+        {
+          "block": 4,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 146.29,
+          "total_ms": 146.45,
+          "compute_ms": 144.364,
+          "audio_s": 3.475
+        },
+        {
+          "block": 4,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 152.232,
+          "total_ms": 152.424,
+          "compute_ms": 150.293,
+          "audio_s": 3.825
+        },
+        {
+          "block": 4,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 166.505,
+          "total_ms": 166.765,
+          "compute_ms": 164.807,
+          "audio_s": 4.8
+        },
+        {
+          "block": 4,
+          "uid": "u6_decline",
+          "ttfb_ms": 185.488,
+          "total_ms": 185.744,
+          "compute_ms": 183.433,
+          "audio_s": 5.8
+        },
+        {
+          "block": 4,
+          "uid": "u7_greeting",
+          "ttfb_ms": 100.976,
+          "total_ms": 101.198,
+          "compute_ms": 99.163,
+          "audio_s": 5.35
+        },
+        {
+          "block": 4,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 201.576,
+          "total_ms": 201.863,
+          "compute_ms": 200.027,
+          "audio_s": 6.575
+        },
+        {
+          "block": 5,
+          "uid": "u1_short_ack",
+          "ttfb_ms": 131.013,
+          "total_ms": 131.092,
+          "compute_ms": 129.516,
+          "audio_s": 2.6
+        },
+        {
+          "block": 5,
+          "uid": "u2_identity",
+          "ttfb_ms": 148.161,
+          "total_ms": 148.264,
+          "compute_ms": 146.233,
+          "audio_s": 3.675
+        },
+        {
+          "block": 5,
+          "uid": "u3_intake_ask",
+          "ttfb_ms": 145.728,
+          "total_ms": 145.828,
+          "compute_ms": 143.877,
+          "audio_s": 3.475
+        },
+        {
+          "block": 5,
+          "uid": "u4_notify_ack",
+          "ttfb_ms": 154.632,
+          "total_ms": 154.74,
+          "compute_ms": 152.732,
+          "audio_s": 3.825
+        },
+        {
+          "block": 5,
+          "uid": "u5_delivery_dir",
+          "ttfb_ms": 167.371,
+          "total_ms": 167.488,
+          "compute_ms": 165.477,
+          "audio_s": 4.8
+        },
+        {
+          "block": 5,
+          "uid": "u6_decline",
+          "ttfb_ms": 186.967,
+          "total_ms": 187.113,
+          "compute_ms": 185.115,
+          "audio_s": 5.8
+        },
+        {
+          "block": 5,
+          "uid": "u7_greeting",
+          "ttfb_ms": 101.763,
+          "total_ms": 101.88,
+          "compute_ms": 100.153,
+          "audio_s": 5.35
+        },
+        {
+          "block": 5,
+          "uid": "u8_long_reply",
+          "ttfb_ms": 206.875,
+          "total_ms": 207.031,
+          "compute_ms": 205.25,
+          "audio_s": 6.575
+        }
+      ]
+    }
+  }
+}

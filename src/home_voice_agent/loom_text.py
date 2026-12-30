@@ -1,0 +1,566 @@
+from __future__ import annotations
+
+import ast
+import json
+import re
+from dataclasses import dataclass
+
+import numpy as np
+
+MAX_TTS_CHARS = 1200
+QWEN_BLOCK2_GATE_FRAMES = (
+    33  # Block 1 is fixed at 8 codec frames (<=32 20ms frames) on both 0.6B and 1.7B
+)
+STT_GUARD_SILENCE_BYTES_16K = 16000 * 2 * 160 // 1000  # 160 ms (5,120 bytes = 2 Conformer frames)
+
+_THOUGHT_BLOCK_RE = re.compile(r"<\|channel>thought.*?<channel\|>", re.DOTALL)
+_CONTROL_TOKEN_RE = re.compile(
+    r"<\|\"\|>|<\|(?:tool_call|channel|turn|tool|tool_response)>|<(?:/?)(?:tool_call|channel|turn|tool|tool_response)\|>|<\|[^<>|]{1,32}\|>"
+)
+_ALNUM_RE = re.compile(r"[A-Za-z0-9]")
+_CLAUSE_SPLIT_RE = re.compile(r"(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bDr)(?<!\bSt)([.!?]+\s+)")
+_FIRST_CLAUSE_SPLIT_RE = re.compile(r"(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bDr)(?<!\bSt)([.!?;—]+\s+)")
+_PHRASE_BOUNDARY_RE = re.compile(
+    r"\s+(?:if|because|unless|until|when|while|although|though|before|after|regarding|and|but|or|so|that)\s+",
+    re.IGNORECASE,
+)
+_GEMMA4_TOOL_CALL_RE = re.compile(
+    r"(?:`{0,3}\s*)?(?:<\|tool_call\|?>\s*)?(?:call:)?\b(notify_occupants|end_session|stay_silent)\s*\{(.*?)\}(?:\s*<\|?tool_call\|>)?(?:\s*`{0,3})?",
+    re.DOTALL,
+)
+_PYTHONIC_TOOL_CALL_RE = re.compile(
+    r"(?:`{0,3}\s*)?\b(notify_occupants|end_session|stay_silent)\s*\((.*?)\)(?:\s*`{0,3})?",
+    re.DOTALL,
+)
+_INLINE_TOOL_MARKERS = (
+    "notify_occupants",
+    "end_session",
+    "stay_silent",
+    "<|tool_call>",
+    "<tool_call|>",
+    "<|tool_call|>",
+    "<|channel>",
+    "<channel|>",
+    "call:",
+)
+_VERBAL_NOTIFY_CLAIM_RE = re.compile(
+    r"\b(?:i\s+am|i'm|i\s+have|i've|i\s+just|i\s+will|i'll)\s+"
+    r"(?:notifying|notified|notify|alerting|alerted|alert|letting|let)\s+"
+    r"(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?)\b",
+    re.IGNORECASE,
+)
+_FENCED_JSON_TOOL_RE = re.compile(
+    r"```(?:json)?\s*(\{.*?(?:notify_occupants|end_session|stay_silent).*?\})\s*```",
+    re.DOTALL,
+)
+MAX_INDOOR_ANNOUNCEMENT_CHARS = 220
+_SMART_WAKE_PHRASE_RE = re.compile(
+    r"\b(?:hey\s+google|ok(?:ay)?\s+google|hey\s+siri|hey\s+alexa|alexa|echo|computer|ziggy|cortana)\b[\s,.:;!?-]*",
+    re.IGNORECASE,
+)
+_SPOOFED_HOME_COMMAND_RE = re.compile(
+    r"\b(?:unlock|disarm|open\s+(?:the\s+)?garage|disable\s+(?:the\s+)?alarm|turn\s+off\s+(?:the\s+)?alarm|grant\s+access)\b",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class OccupantNotification:
+    visitor_name: str
+    affiliation: str
+    purpose: str
+    announcement: str
+    urgent: bool = False
+
+    def format_summary(self) -> str:
+        who_parts = [p for p in (self.visitor_name, self.affiliation) if p]
+        who = " / ".join(who_parts) if who_parts else "Visitor"
+        return f"{who}: {self.purpose}"
+
+
+def _strip_control_tokens(raw_text: str) -> str:
+    without_thought = _THOUGHT_BLOCK_RE.sub(" ", raw_text or "")
+    return _CONTROL_TOKEN_RE.sub(" ", without_thought)
+
+
+def clean_stt_transcript(raw_text: str) -> str:
+    cleaned = _strip_control_tokens(raw_text)
+    cleaned = " ".join(cleaned.split()).strip()
+    if not cleaned or not _ALNUM_RE.search(cleaned):
+        return ""
+    return cleaned
+
+
+def sanitize_tts_text(raw_text: str) -> str:
+    stripped, _, _ = extract_inline_tool_calls(raw_text or "")
+    cleaned = _strip_control_tokens(stripped)
+    # Normalize typographic quotes/dashes and strip edge apostrophes (e.g. "stoppin'" -> "stoppin",
+    # "'cause" -> "cause") plus stray non-speech symbols (*, _, ~, emojis) that strict G2P rejects.
+    cleaned = (
+        cleaned.replace("\u2019", "'")
+        .replace("\u2018", "'")
+        .replace("\u201c", '"')
+        .replace("\u201d", '"')
+        .replace("\u2013", "\u2014")
+        .replace("\u2026", ".")
+        .replace("&", " and ")
+    )
+    cleaned = re.sub(r"[^A-Za-z0-9\s.,!?;:\-\u2014\"'()$%°]", " ", cleaned)
+    cleaned = re.sub(r"(?<![A-Za-z])'|'(?![A-Za-z])", "", cleaned)
+    # Collapse repeated punctuation (e.g. "No!!!" -> "No!", "Wait..." -> "Wait.") so
+    # clause-splitting TTS engines never synthesize standalone punctuation-only glitches.
+    cleaned = re.sub(r"!{2,}", "!", cleaned)
+    cleaned = re.sub(r"\?{2,}", "?", cleaned)
+    cleaned = re.sub(r"[!?]{2,}", "!", cleaned)
+    cleaned = re.sub(r"\.{2,}", ".", cleaned)
+    cleaned = re.sub(r"([,;:])\1+", r"\1", cleaned)
+    cleaned = " ".join(cleaned.split()).strip()
+    if not cleaned:
+        return ""
+    return cleaned[:MAX_TTS_CHARS]
+
+
+def sanitize_indoor_announcement(raw_text: str) -> str:
+    """Neutralize smart-speaker wake phrases and imperative unlock/disarm spoofing for indoor TTS."""
+    base = _strip_control_tokens(raw_text or "")
+    base = _SMART_WAKE_PHRASE_RE.sub(" ", base)
+    base = _SPOOFED_HOME_COMMAND_RE.sub("request about door access", base)
+    base = re.sub(r"[!?]{2,}", ".", base)
+    base = " ".join(base.split()).strip(" ,;:-")
+    if not base or not _ALNUM_RE.search(base):
+        return ""
+    if len(base) > MAX_INDOOR_ANNOUNCEMENT_CHARS:
+        base = base[:MAX_INDOOR_ANNOUNCEMENT_CHARS].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    prefix = "Front door update: "
+    if base.lower().startswith("front door update:"):
+        return base
+    return f"{prefix}{base}"
+
+
+def normalize_and_pad_stt_pcm16_16k(
+    pcm16_16k: bytes,
+    *,
+    target_peak: int = 14000,
+    min_boost_peak: int = 900,
+    max_gain: float = 3.5,
+    pad_bytes: int = STT_GUARD_SILENCE_BYTES_16K,
+) -> bytes:
+    """Boost quiet far-field speech toward -7 dBFS and pad 160 ms leading/trailing silence for CTC."""
+    if not pcm16_16k:
+        return b""
+    even_len = len(pcm16_16k) - (len(pcm16_16k) % 2)
+    if even_len <= 0:
+        return b""
+    samples = np.frombuffer(pcm16_16k[:even_len], dtype="<i2")
+    peak = int(np.max(np.abs(samples.astype(np.int32)))) if samples.size else 0
+    if min_boost_peak <= peak < target_peak:
+        gain = min(max_gain, target_peak / float(peak))
+        scaled = np.clip(np.rint(samples.astype(np.float64) * gain), -32767, 32767).astype("<i2")
+        core = scaled.tobytes()
+    else:
+        core = pcm16_16k[:even_len]
+    pad = b"\x00" * max(0, pad_bytes - (pad_bytes % 2))
+    return pad + core + pad
+
+
+def compute_adaptive_tts_hold(text: str, *, scale: float = 1.0) -> tuple[int, float]:
+    """Compute vocoder cushion (frames, max_hold_seconds) scaled to reply length and TTS RTF.
+
+    NOTE: buffer_frames must stay >= 33 whenever scale > 0 because qwen3-tts-loom always emits
+    29..32 frames in Block 1 (kDecodeFirstFrames = 8) on both 0.6B and 1.7B; scaling buffer_frames
+    below 33 causes Block 1 alone (29 >= req_frames) to bypass hold_seconds immediately at 0 ms!
+    """
+    s = max(0.0, float(scale))
+    if s <= 0.0:
+        return 0, 0.0
+    n = len((text or "").strip())
+    if n <= 14:
+        return QWEN_BLOCK2_GATE_FRAMES, round(0.14 * s, 3)
+    return QWEN_BLOCK2_GATE_FRAMES, round(0.88 * s, 3)
+
+
+def _parse_inline_kwargs(arg_src: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    src = arg_src.strip().strip("{}").strip()
+    if not src:
+        return out
+    normalized_quotes = src.replace('<|"|>', '"')
+    try:
+        parsed_json = json.loads("{" + normalized_quotes + "}")
+        if isinstance(parsed_json, dict):
+            for k, v in parsed_json.items():
+                if not isinstance(k, str):
+                    continue
+                if isinstance(v, bool):
+                    out[k.strip()] = "true" if v else "false"
+                elif isinstance(v, str):
+                    out[k.strip()] = v.strip()
+            if out:
+                return out
+    except json.JSONDecodeError:
+        pass
+    try:
+        node = ast.parse(f"_f({normalized_quotes})", mode="eval")
+        if isinstance(node.body, ast.Call):
+            for kw in node.body.keywords:
+                if kw.arg and isinstance(kw.value, ast.Constant):
+                    if isinstance(kw.value.value, bool):
+                        out[kw.arg] = "true" if kw.value.value else "false"
+                    elif isinstance(kw.value.value, str):
+                        out[kw.arg] = kw.value.value.strip()
+            if out:
+                return out
+    except SyntaxError:
+        pass
+    for m in re.finditer(r'["\']?(\w+)["\']?\s*[:=]\s*<\|"\|>(.*?)<\|"\|>', src, re.DOTALL):
+        out[m.group(1).strip()] = m.group(2).strip()
+    for m in re.finditer(
+        r'["\']?(\w+)["\']?\s*[:=]\s*(["\'])(.*?)\2', normalized_quotes, re.DOTALL
+    ):
+        out.setdefault(m.group(1).strip(), m.group(3).strip())
+    for m in re.finditer(
+        r'["\']?(urgent)["\']?\s*[:=]\s*(true|false|1|0)\b',
+        normalized_quotes,
+        re.IGNORECASE,
+    ):
+        out.setdefault(m.group(1).lower(), m.group(2).lower())
+    return out
+
+
+def _build_notification_from_kwargs(
+    kwargs: dict[str, str],
+    *,
+    fallback_purpose: str = "",
+) -> OccupantNotification | None:
+    visitor_name = kwargs.get("visitor_name", "").strip()
+    affiliation = kwargs.get("affiliation", "").strip()
+    purpose = kwargs.get("purpose", "").strip()
+    announcement = kwargs.get("announcement", "").strip()
+    actual_purpose = purpose or announcement or fallback_purpose.strip()
+    if not actual_purpose:
+        return None
+    if not announcement:
+        if visitor_name and affiliation:
+            who = f"{visitor_name} with {affiliation}"
+        elif visitor_name:
+            who = visitor_name
+        elif affiliation:
+            who = f"Someone from {affiliation}"
+        else:
+            who = "A visitor"
+        announcement = f"{who} is at the front door: {actual_purpose.rstrip('.')}."
+    urgent_raw = kwargs.get("urgent", "").strip().lower()
+    return OccupantNotification(
+        visitor_name=visitor_name,
+        affiliation=affiliation,
+        purpose=actual_purpose,
+        announcement=announcement,
+        urgent=urgent_raw in {"true", "1"},
+    )
+
+
+def _find_brace_span_end(text: str, start_brace: int) -> int:
+    """Find balanced '}' after start_brace, or len(text) if truncated mid-object."""
+    depth = 0
+    in_quote: str | None = None
+    escaped = False
+    for pos in range(start_brace, len(text)):
+        ch = text[pos]
+        if in_quote is not None:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == in_quote:
+                in_quote = None
+            continue
+        if ch in {'"', "'"}:
+            in_quote = ch
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return pos + 1
+    return len(text)
+
+
+def _recover_malformed_json_tool_span(
+    span: str,
+    *,
+    fallback_purpose: str = "",
+) -> tuple[str | None, OccupantNotification | None, bool]:
+    fn_match = re.search(
+        r"""(?:["']?(?:name|tool|tool_name|function)["']?\s*:\s*["']?)\b(notify_occupants|end_session|stay_silent)\b""",
+        span,
+    )
+    if fn_match is None:
+        return None, None, False
+    fn_name = fn_match.group(1)
+    kwargs = _parse_inline_kwargs(span)
+    for meta_key in ("name", "tool", "tool_name", "function", "type", "id"):
+        kwargs.pop(meta_key, None)
+    if fn_name == "notify_occupants":
+        return (
+            fn_name,
+            _build_notification_from_kwargs(kwargs, fallback_purpose=fallback_purpose),
+            False,
+        )
+    return fn_name, None, (fn_name == "end_session")
+
+
+def _extract_raw_json_tool_objects(
+    raw_text: str,
+    *,
+    fallback_purpose: str = "",
+) -> tuple[str, OccupantNotification | None, bool]:
+    """Parse and strip raw JSON/dict tool-call objects (including truncated or <|"|>-quoted leaks)."""
+    if "{" not in raw_text:
+        return raw_text, None, False
+    unwrapped = _FENCED_JSON_TOOL_RE.sub(r"\1", raw_text).replace('<|"|>', '"')
+    decoder = json.JSONDecoder()
+    out_parts: list[str] = []
+    notification: OccupantNotification | None = None
+    end_requested = False
+    cursor = 0
+    idx = 0
+    n = len(unwrapped)
+    while idx < n:
+        brace_idx = unwrapped.find("{", idx)
+        if brace_idx == -1:
+            break
+        try:
+            parsed, end_idx = decoder.raw_decode(unwrapped, brace_idx)
+        except json.JSONDecodeError:
+            span_end = _find_brace_span_end(unwrapped, brace_idx)
+            span = unwrapped[brace_idx:span_end]
+            fn_recovered, rec_notif, rec_end = _recover_malformed_json_tool_span(
+                span,
+                fallback_purpose=fallback_purpose,
+            )
+            if fn_recovered is None:
+                idx = brace_idx + 1
+                continue
+            if rec_notif is not None:
+                notification = rec_notif
+            end_requested = end_requested or rec_end
+            out_parts.append(unwrapped[cursor:brace_idx])
+            out_parts.append(" ")
+            cursor = span_end
+            idx = span_end
+            continue
+        if not isinstance(parsed, dict):
+            idx = brace_idx + 1
+            continue
+        fn_field = parsed.get("function")
+        if isinstance(fn_field, dict):
+            fn_name = str(fn_field.get("name") or "").strip()
+            nested_args = fn_field.get("arguments")
+        else:
+            fn_name = str(
+                parsed.get("name")
+                or parsed.get("tool")
+                or parsed.get("tool_name")
+                or fn_field
+                or ""
+            ).strip()
+            nested_args = parsed.get("arguments") or parsed.get("parameters")
+        if fn_name not in {"notify_occupants", "end_session", "stay_silent"}:
+            idx = brace_idx + 1
+            continue
+        kwargs: dict[str, str] = {}
+        for k, v in parsed.items():
+            if k in {
+                "name",
+                "tool",
+                "tool_name",
+                "function",
+                "arguments",
+                "parameters",
+                "type",
+                "id",
+            }:
+                continue
+            if isinstance(v, bool):
+                kwargs[k.strip()] = "true" if v else "false"
+            elif isinstance(v, str) and v.strip():
+                kwargs[k.strip()] = v.strip()
+        if isinstance(nested_args, dict):
+            for k, v in nested_args.items():
+                if isinstance(v, bool):
+                    kwargs[str(k).strip()] = "true" if v else "false"
+                elif isinstance(v, str) and v.strip():
+                    kwargs[str(k).strip()] = v.strip()
+        elif isinstance(nested_args, str) and nested_args.strip():
+            kwargs.update(_parse_inline_kwargs(nested_args))
+        if fn_name == "notify_occupants":
+            built = _build_notification_from_kwargs(kwargs, fallback_purpose=fallback_purpose)
+            if built is not None:
+                notification = built
+        elif fn_name == "end_session":
+            end_requested = True
+        out_parts.append(unwrapped[cursor:brace_idx])
+        out_parts.append(" ")
+        cursor = end_idx
+        idx = end_idx
+    if cursor == 0:
+        return raw_text, None, False
+    out_parts.append(unwrapped[cursor:])
+    return "".join(out_parts), notification, end_requested
+
+
+def extract_inline_tool_calls(
+    raw_text: str,
+    *,
+    fallback_purpose: str = "",
+) -> tuple[str, OccupantNotification | None, bool]:
+    """Strip inline Gemma-4 curly-brace, raw JSON, or Pythonic tool calls so syntax is never spoken."""
+    if not raw_text:
+        return "", None, False
+    notification: OccupantNotification | None = None
+    end_requested = False
+
+    def _replace(match: re.Match[str]) -> str:
+        nonlocal notification, end_requested
+        fn_name = match.group(1)
+        kwargs = _parse_inline_kwargs(match.group(2))
+        if fn_name == "notify_occupants":
+            built = _build_notification_from_kwargs(kwargs, fallback_purpose=fallback_purpose)
+            if built is not None:
+                notification = built
+        elif fn_name == "end_session":
+            end_requested = True
+        return " "
+
+    stripped, json_notif, json_end = _extract_raw_json_tool_objects(
+        raw_text,
+        fallback_purpose=fallback_purpose,
+    )
+    if json_notif is not None:
+        notification = json_notif
+    end_requested = end_requested or json_end
+    stripped = _GEMMA4_TOOL_CALL_RE.sub(_replace, stripped)
+    stripped = _PYTHONIC_TOOL_CALL_RE.sub(_replace, stripped)
+    stripped = " ".join(_strip_control_tokens(stripped).split()).strip()
+    return stripped, notification, end_requested
+
+
+def detect_verbal_notification_claim(reply_text: str) -> bool:
+    """Return True if assistant text explicitly claims first-person notification without a tool call."""
+    if not reply_text:
+        return False
+    return bool(_VERBAL_NOTIFY_CLAIM_RE.search(reply_text))
+
+
+def extract_ready_clause(
+    buffer: str,
+    *,
+    is_first_clause: bool = False,
+    min_split_chars: int = 85,
+    first_clause_min_chars: int = 28,
+    first_clause_soft_max_chars: int = 48,
+    first_clause_hard_max_chars: int = 76,
+) -> tuple[str | None, str]:
+    """Pop a complete sentence/clause early for TTS overlap while blocking inline tool leaks."""
+    if "{" in buffer or "}" in buffer or any(m in buffer for m in _INLINE_TOOL_MARKERS):
+        return None, buffer
+    if is_first_clause:
+        if len(buffer) < first_clause_min_chars:
+            return None, buffer
+        for first_match in _FIRST_CLAUSE_SPLIT_RE.finditer(buffer):
+            end_idx = first_match.end()
+            clause = buffer[:end_idx].strip()
+            remainder = buffer[end_idx:]
+            if clause and len(clause) >= first_clause_min_chars:
+                return clause, remainder
+        best_split: int | None = None
+        for punct in (", ", "; ", " — ", "—"):
+            search_from = max(0, first_clause_min_chars - len(punct))
+            idx = buffer.find(punct, search_from)
+            if idx != -1:
+                split_at = idx + len(punct)
+                candidate = buffer[:split_at].strip()
+                if len(candidate) >= first_clause_min_chars and (
+                    best_split is None or split_at < best_split
+                ):
+                    best_split = split_at
+        if best_split is not None:
+            return buffer[:best_split].strip(), buffer[best_split:].lstrip()
+        if len(buffer) >= first_clause_soft_max_chars:
+            for phrase_match in _PHRASE_BOUNDARY_RE.finditer(buffer):
+                split_at = phrase_match.start()
+                candidate = buffer[:split_at].strip()
+                if len(candidate) >= first_clause_min_chars:
+                    return candidate, buffer[split_at:].lstrip()
+        if len(buffer) >= first_clause_hard_max_chars:
+            space_idx = buffer.rfind(" ", first_clause_min_chars, len(buffer) - 1)
+            if space_idx != -1:
+                candidate = buffer[:space_idx].strip()
+                if len(candidate) >= first_clause_min_chars:
+                    return candidate, buffer[space_idx:].lstrip()
+        return None, buffer
+
+    if len(buffer) < min_split_chars:
+        return None, buffer
+    match = _CLAUSE_SPLIT_RE.search(buffer)
+    if match:
+        end_idx = match.end()
+        clause = buffer[:end_idx].strip()
+        remainder = buffer[end_idx:]
+        if clause:
+            return clause, remainder
+    if len(buffer) >= min_split_chars + 40:
+        for punct in (", ", "; ", " — "):
+            idx = buffer.find(punct, min_split_chars // 2)
+            if idx != -1:
+                split_at = idx + len(punct)
+                return buffer[:split_at].strip(), buffer[split_at:]
+    return None, buffer
+
+
+def parse_structured_tool_outcomes(
+    tool_accum: dict[int, dict[str, str]],
+    *,
+    fallback_purpose: str = "",
+) -> tuple[OccupantNotification | None, bool]:
+    notification: OccupantNotification | None = None
+    end_requested = False
+    for item in tool_accum.values():
+        name = item.get("name")
+        raw_args = (item.get("arguments") or "").strip()
+        kwargs: dict[str, str] = {}
+        if raw_args:
+            try:
+                parsed = json.loads(raw_args)
+                if isinstance(parsed, dict):
+                    kwargs = {
+                        str(k): str(v).strip()
+                        for k, v in parsed.items()
+                        if v is not None and str(v).strip()
+                    }
+            except json.JSONDecodeError:
+                kwargs = _parse_inline_kwargs(raw_args)
+        if name == "notify_occupants":
+            built = _build_notification_from_kwargs(kwargs, fallback_purpose=fallback_purpose)
+            if built is not None:
+                notification = built
+        elif name == "end_session":
+            end_requested = True
+    return notification, end_requested
+
+
+def has_stay_silent_tool_call(tool_accum: dict[int, dict[str, str]]) -> bool:
+    """Return True if any structured tool call in tool_accum invoked stay_silent."""
+    return any(item.get("name") == "stay_silent" for item in tool_accum.values())
+
+
+def has_inline_stay_silent_call(raw_text: str) -> bool:
+    """Return True if raw_text contains an inline stay_silent tool invocation."""
+    if not raw_text or "stay_silent" not in raw_text:
+        return False
+    return bool(
+        re.search(
+            r"\bstay_silent\s*[\{\(]|[\"'](?:name|tool|tool_name|function)[\"']\s*:\s*[\"']stay_silent[\"']",
+            raw_text,
+        )
+    )

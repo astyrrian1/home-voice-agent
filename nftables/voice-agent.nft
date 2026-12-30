@@ -1,0 +1,13 @@
+table inet halo_voice_agent {
+  chain input {
+    type filter hook input priority -20; policy accept;
+
+    iifname "lo" accept
+    # Outbound WebRTC + in-process PyAV requires ZERO inbound access from go2rtc/Frigate.
+    # If you override LISTEN_HOST=0.0.0.0 for remote LAN /metrics scraping, replace the
+    # RFC 5737 example host address below with your scraper/admin IP before loading on-host.
+    ip saddr { 192.0.2.30 } tcp dport 8189 accept
+    tcp dport 8189 drop
+    ip6 nexthdr tcp tcp dport 8189 drop
+  }
+}

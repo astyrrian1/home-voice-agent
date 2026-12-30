@@ -1,0 +1,43 @@
+[Unit]
+Description=Halo AI Full-Duplex Loom Doorbell Voice Agent
+# NOTE: Requires=halo-voice-agent-firewall.service resolves only in system-scope
+# (/etc/containers/systemd/). Remove that dependency line if deploying as a rootless
+# user Quadlet (~/.config/containers/systemd/) where systemd --user cannot see system units.
+Requires=halo-voice-agent-firewall.service
+After=network-online.target halo-loom-serve.service halo-voice-agent-firewall.service
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Container]
+Image=localhost/home-voice-agent:0.1.0
+Pull=never
+ContainerName=home-voice-agent
+Network=host
+# Settings defaults PASSIVE_MODE=true and LISTEN_HOST=127.0.0.1 fail-closed unless overridden in agent.env
+Environment=LISTEN_HOST=127.0.0.1
+Environment=LISTEN_PORT=8189
+Environment=XDG_CACHE_HOME=/tmp
+Environment=PROMPTS_DIR=/app/prompts
+Environment=LOCAL_PROMPTS_DIR=/config/prompts
+Environment=LOOM_LOCK_PATH=/app/locks/loom-models.json
+EnvironmentFile=%h/.config/home-voice-agent/agent.env
+Volume=%h/.config/home-voice-agent/prompts:/config/prompts:ro
+NoNewPrivileges=true
+ReadOnly=true
+Tmpfs=/tmp:rw,noexec,nosuid,size=64m
+LogDriver=journald
+HealthCmd=python -m home_voice_agent.healthcheck http://127.0.0.1:8189/readyz
+HealthInterval=30s
+HealthTimeout=10s
+HealthRetries=3
+HealthStartPeriod=60s
+HealthOnFailure=restart
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=60
+
+[Install]
+WantedBy=default.target

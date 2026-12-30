@@ -1,0 +1,2001 @@
+{
+  "tts_controlled_n5": {
+    "telemetry": {
+      "kernel": "7.3.4+rex-amd64",
+      "torch": "2.14.1+debian",
+      "device": "AMD Radeon 8060S Graphics",
+      "dpm_level_0": "auto"
+    },
+    "espeak_g2p_median_ms": 0.11,
+    "rocm_kokoro_cold_fast_1_0x": [
+      {
+        "id": "u1_short_ack",
+        "chars": 30,
+        "total_ms": 129.0,
+        "audio_s": 2.7,
+        "rtf": 0.0478
+      },
+      {
+        "id": "u2_identity",
+        "chars": 62,
+        "total_ms": 143.7,
+        "audio_s": 4.47,
+        "rtf": 0.0321
+      },
+      {
+        "id": "u3_intake_ask",
+        "chars": 48,
+        "total_ms": 120.9,
+        "audio_s": 3.55,
+        "rtf": 0.0341
+      },
+      {
+        "id": "u4_notify_ack",
+        "chars": 66,
+        "total_ms": 130.8,
+        "audio_s": 4.15,
+        "rtf": 0.0315
+      },
+      {
+        "id": "u5_delivery_dir",
+        "chars": 76,
+        "total_ms": 160.7,
+        "audio_s": 5.28,
+        "rtf": 0.0305
+      },
+      {
+        "id": "u6_decline",
+        "chars": 90,
+        "total_ms": 198.9,
+        "audio_s": 6.55,
+        "rtf": 0.0304
+      },
+      {
+        "id": "u7_greeting",
+        "chars": 87,
+        "total_ms": 185.4,
+        "audio_s": 6.15,
+        "rtf": 0.0301
+      },
+      {
+        "id": "u8_long_reply",
+        "chars": 112,
+        "total_ms": 242.7,
+        "audio_s": 7.95,
+        "rtf": 0.0305
+      }
+    ],
+    "rocm_kokoro_warm_fp32_1_0x": [
+      {
+        "id": "u1_short_ack",
+        "chars": 30,
+        "ttfa_med_ms": 71.1,
+        "total_med_ms": 71.1,
+        "total_p95_ms": 71.4,
+        "audio_s": 2.7,
+        "rtf": 0.0263,
+        "x_rt": 38.0
+      },
+      {
+        "id": "u2_identity",
+        "chars": 62,
+        "ttfa_med_ms": 109.4,
+        "total_med_ms": 109.4,
+        "total_p95_ms": 110.1,
+        "audio_s": 4.47,
+        "rtf": 0.0245,
+        "x_rt": 40.9
+      },
+      {
+        "id": "u3_intake_ask",
+        "chars": 48,
+        "ttfa_med_ms": 87.8,
+        "total_med_ms": 87.8,
+        "total_p95_ms": 88.5,
+        "audio_s": 3.55,
+        "rtf": 0.0247,
+        "x_rt": 40.4
+      },
+      {
+        "id": "u4_notify_ack",
+        "chars": 66,
+        "ttfa_med_ms": 101.2,
+        "total_med_ms": 101.2,
+        "total_p95_ms": 101.3,
+        "audio_s": 4.15,
+        "rtf": 0.0244,
+        "x_rt": 41.0
+      },
+      {
+        "id": "u5_delivery_dir",
+        "chars": 76,
+        "ttfa_med_ms": 128.3,
+        "total_med_ms": 128.3,
+        "total_p95_ms": 128.5,
+        "audio_s": 5.28,
+        "rtf": 0.0243,
+        "x_rt": 41.1
+      },
+      {
+        "id": "u6_decline",
+        "chars": 90,
+        "ttfa_med_ms": 160.8,
+        "total_med_ms": 160.8,
+        "total_p95_ms": 161.4,
+        "audio_s": 6.55,
+        "rtf": 0.0246,
+        "x_rt": 40.7
+      },
+      {
+        "id": "u7_greeting",
+        "chars": 87,
+        "ttfa_med_ms": 151.7,
+        "total_med_ms": 151.7,
+        "total_p95_ms": 153.4,
+        "audio_s": 6.15,
+        "rtf": 0.0247,
+        "x_rt": 40.5
+      },
+      {
+        "id": "u8_long_reply",
+        "chars": 112,
+        "ttfa_med_ms": 207.1,
+        "total_med_ms": 207.1,
+        "total_p95_ms": 207.5,
+        "audio_s": 7.95,
+        "rtf": 0.0261,
+        "x_rt": 38.4
+      }
+    ],
+    "rocm_kokoro_warm_fp32_1_2x": [
+      {
+        "id": "u1_short_ack",
+        "chars": 30,
+        "ttfa_med_ms": 67.8,
+        "total_med_ms": 67.8,
+        "total_p95_ms": 80.1,
+        "audio_s": 2.33,
+        "rtf": 0.0292,
+        "x_rt": 34.3
+      },
+      {
+        "id": "u2_identity",
+        "chars": 62,
+        "ttfa_med_ms": 101.5,
+        "total_med_ms": 101.5,
+        "total_p95_ms": 105.5,
+        "audio_s": 3.92,
+        "rtf": 0.0259,
+        "x_rt": 38.7
+      },
+      {
+        "id": "u3_intake_ask",
+        "chars": 48,
+        "ttfa_med_ms": 83.9,
+        "total_med_ms": 83.9,
+        "total_p95_ms": 90.5,
+        "audio_s": 3.12,
+        "rtf": 0.0269,
+        "x_rt": 37.2
+      },
+      {
+        "id": "u4_notify_ack",
+        "chars": 66,
+        "ttfa_med_ms": 92.7,
+        "total_med_ms": 92.7,
+        "total_p95_ms": 96.3,
+        "audio_s": 3.52,
+        "rtf": 0.0263,
+        "x_rt": 38.0
+      },
+      {
+        "id": "u5_delivery_dir",
+        "chars": 76,
+        "ttfa_med_ms": 118.0,
+        "total_med_ms": 118.0,
+        "total_p95_ms": 120.8,
+        "audio_s": 4.65,
+        "rtf": 0.0254,
+        "x_rt": 39.4
+      },
+      {
+        "id": "u6_decline",
+        "chars": 90,
+        "ttfa_med_ms": 150.0,
+        "total_med_ms": 150.0,
+        "total_p95_ms": 236.4,
+        "audio_s": 5.72,
+        "rtf": 0.0262,
+        "x_rt": 38.2
+      },
+      {
+        "id": "u7_greeting",
+        "chars": 87,
+        "ttfa_med_ms": 141.6,
+        "total_med_ms": 141.6,
+        "total_p95_ms": 146.4,
+        "audio_s": 5.25,
+        "rtf": 0.027,
+        "x_rt": 37.1
+      },
+      {
+        "id": "u8_long_reply",
+        "chars": 112,
+        "ttfa_med_ms": 182.9,
+        "total_med_ms": 182.9,
+        "total_p95_ms": 185.7,
+        "audio_s": 6.75,
+        "rtf": 0.0271,
+        "x_rt": 36.9
+      }
+    ],
+    "loom_kokoro_1_0x": [
+      {
+        "id": "u1_short_ack",
+        "chars": 30,
+        "ttfa_med_ms": 76.3,
+        "ttfa_p95_ms": 191.7,
+        "total_med_ms": 78.6,
+        "total_p95_ms": 193.3,
+        "audio_s": 2.7,
+        "rtf": 0.0291,
+        "x_rt": 34.3
+      },
+      {
+        "id": "u2_identity",
+        "chars": 62,
+        "ttfa_med_ms": 133.3,
+        "ttfa_p95_ms": 318.1,
+        "total_med_ms": 136.3,
+        "total_p95_ms": 320.5,
+        "audio_s": 4.65,
+        "rtf": 0.0293,
+        "x_rt": 34.1
+      },
+      {
+        "id": "u3_intake_ask",
+        "chars": 48,
+        "ttfa_med_ms": 74.5,
+        "ttfa_p95_ms": 184.4,
+        "total_med_ms": 134.1,
+        "total_p95_ms": 391.6,
+        "audio_s": 4.4,
+        "rtf": 0.0305,
+        "x_rt": 32.8
+      },
+      {
+        "id": "u4_notify_ack",
+        "chars": 66,
+        "ttfa_med_ms": 127.5,
+        "ttfa_p95_ms": 291.3,
+        "total_med_ms": 130.2,
+        "total_p95_ms": 295.4,
+        "audio_s": 4.28,
+        "rtf": 0.0305,
+        "x_rt": 32.8
+      },
+      {
+        "id": "u5_delivery_dir",
+        "chars": 76,
+        "ttfa_med_ms": 150.3,
+        "ttfa_p95_ms": 404.2,
+        "total_med_ms": 153.5,
+        "total_p95_ms": 407.0,
+        "audio_s": 5.28,
+        "rtf": 0.0291,
+        "x_rt": 34.4
+      },
+      {
+        "id": "u6_decline",
+        "chars": 90,
+        "ttfa_med_ms": 199.8,
+        "ttfa_p95_ms": 458.4,
+        "total_med_ms": 203.8,
+        "total_p95_ms": 462.4,
+        "audio_s": 6.78,
+        "rtf": 0.0301,
+        "x_rt": 33.2
+      },
+      {
+        "id": "u7_greeting",
+        "chars": 87,
+        "ttfa_med_ms": 104.0,
+        "ttfa_p95_ms": 315.6,
+        "total_med_ms": 216.5,
+        "total_p95_ms": 585.7,
+        "audio_s": 7.0,
+        "rtf": 0.0309,
+        "x_rt": 32.3
+      },
+      {
+        "id": "u8_long_reply",
+        "chars": 112,
+        "ttfa_med_ms": 240.9,
+        "ttfa_p95_ms": 546.3,
+        "total_med_ms": 245.6,
+        "total_p95_ms": 552.2,
+        "audio_s": 7.97,
+        "rtf": 0.0308,
+        "x_rt": 32.5
+      }
+    ],
+    "loom_kokoro_1_2x": [
+      {
+        "id": "u1_short_ack",
+        "chars": 30,
+        "ttfa_med_ms": 74.1,
+        "ttfa_p95_ms": 194.1,
+        "total_med_ms": 75.8,
+        "total_p95_ms": 195.7,
+        "audio_s": 2.33,
+        "rtf": 0.0326,
+        "x_rt": 30.7
+      },
+      {
+        "id": "u2_identity",
+        "chars": 62,
+        "ttfa_med_ms": 126.9,
+        "ttfa_p95_ms": 261.7,
+        "total_med_ms": 129.7,
+        "total_p95_ms": 265.1,
+        "audio_s": 4.03,
+        "rtf": 0.0322,
+        "x_rt": 31.0
+      },
+      {
+        "id": "u3_intake_ask",
+        "chars": 48,
+        "ttfa_med_ms": 69.5,
+        "ttfa_p95_ms": 159.2,
+        "total_med_ms": 127.2,
+        "total_p95_ms": 283.0,
+        "audio_s": 3.8,
+        "rtf": 0.0335,
+        "x_rt": 29.9
+      },
+      {
+        "id": "u4_notify_ack",
+        "chars": 66,
+        "ttfa_med_ms": 117.8,
+        "ttfa_p95_ms": 238.5,
+        "total_med_ms": 119.9,
+        "total_p95_ms": 241.2,
+        "audio_s": 3.7,
+        "rtf": 0.0324,
+        "x_rt": 30.9
+      },
+      {
+        "id": "u5_delivery_dir",
+        "chars": 76,
+        "ttfa_med_ms": 143.2,
+        "ttfa_p95_ms": 267.7,
+        "total_med_ms": 146.6,
+        "total_p95_ms": 271.5,
+        "audio_s": 4.62,
+        "rtf": 0.0317,
+        "x_rt": 31.5
+      },
+      {
+        "id": "u6_decline",
+        "chars": 90,
+        "ttfa_med_ms": 169.5,
+        "ttfa_p95_ms": 325.5,
+        "total_med_ms": 173.3,
+        "total_p95_ms": 329.8,
+        "audio_s": 5.8,
+        "rtf": 0.0299,
+        "x_rt": 33.5
+      },
+      {
+        "id": "u7_greeting",
+        "chars": 87,
+        "ttfa_med_ms": 84.3,
+        "ttfa_p95_ms": 179.7,
+        "total_med_ms": 180.2,
+        "total_p95_ms": 373.3,
+        "audio_s": 6.0,
+        "rtf": 0.03,
+        "x_rt": 33.3
+      },
+      {
+        "id": "u8_long_reply",
+        "chars": 112,
+        "ttfa_med_ms": 217.2,
+        "ttfa_p95_ms": 519.9,
+        "total_med_ms": 220.9,
+        "total_p95_ms": 524.2,
+        "audio_s": 6.83,
+        "rtf": 0.0324,
+        "x_rt": 30.9
+      }
+    ],
+    "cpu_onnx_kokoro_1_0x": [
+      {
+        "id": "u1_short_ack",
+        "chars": 30,
+        "ttfa_med_ms": 304.0,
+        "ttfa_p95_ms": 337.9,
+        "total_med_ms": 304.1,
+        "total_p95_ms": 338.2,
+        "audio_s": 2.77,
+        "rtf": 0.1096,
+        "x_rt": 9.1
+      },
+      {
+        "id": "u2_identity",
+        "chars": 62,
+        "ttfa_med_ms": 442.5,
+        "ttfa_p95_ms": 596.2,
+        "total_med_ms": 442.6,
+        "total_p95_ms": 596.3,
+        "audio_s": 4.95,
+        "rtf": 0.0894,
+        "x_rt": 11.2
+      },
+      {
+        "id": "u3_intake_ask",
+        "chars": 48,
+        "ttfa_med_ms": 325.7,
+        "ttfa_p95_ms": 371.4,
+        "total_med_ms": 325.9,
+        "total_p95_ms": 371.5,
+        "audio_s": 3.77,
+        "rtf": 0.0863,
+        "x_rt": 11.6
+      },
+      {
+        "id": "u4_notify_ack",
+        "chars": 66,
+        "ttfa_med_ms": 374.9,
+        "ttfa_p95_ms": 427.5,
+        "total_med_ms": 375.0,
+        "total_p95_ms": 427.9,
+        "audio_s": 4.3,
+        "rtf": 0.0872,
+        "x_rt": 11.5
+      },
+      {
+        "id": "u5_delivery_dir",
+        "chars": 76,
+        "ttfa_med_ms": 446.6,
+        "ttfa_p95_ms": 471.4,
+        "total_med_ms": 446.9,
+        "total_p95_ms": 471.6,
+        "audio_s": 5.28,
+        "rtf": 0.0847,
+        "x_rt": 11.8
+      },
+      {
+        "id": "u6_decline",
+        "chars": 90,
+        "ttfa_med_ms": 580.9,
+        "ttfa_p95_ms": 603.1,
+        "total_med_ms": 581.0,
+        "total_p95_ms": 603.5,
+        "audio_s": 6.88,
+        "rtf": 0.0845,
+        "x_rt": 11.8
+      },
+      {
+        "id": "u7_greeting",
+        "chars": 87,
+        "ttfa_med_ms": 539.8,
+        "ttfa_p95_ms": 640.7,
+        "total_med_ms": 540.2,
+        "total_p95_ms": 641.1,
+        "audio_s": 6.17,
+        "rtf": 0.0875,
+        "x_rt": 11.4
+      },
+      {
+        "id": "u8_long_reply",
+        "chars": 112,
+        "ttfa_med_ms": 672.4,
+        "ttfa_p95_ms": 786.5,
+        "total_med_ms": 672.6,
+        "total_p95_ms": 787.0,
+        "audio_s": 8.1,
+        "rtf": 0.083,
+        "x_rt": 12.0
+      }
+    ],
+    "loom_qwen3_tts_1_0x": [
+      {
+        "id": "u1_short_ack",
+        "chars": 30,
+        "ttfa_med_ms": 447.1,
+        "ttfa_p95_ms": 502.3,
+        "total_med_ms": 1677.1,
+        "total_p95_ms": 1795.4,
+        "audio_s": 1.92,
+        "rtf": 0.8735,
+        "x_rt": 1.1
+      },
+      {
+        "id": "u2_identity",
+        "chars": 62,
+        "ttfa_med_ms": 476.8,
+        "ttfa_p95_ms": 674.3,
+        "total_med_ms": 4803.9,
+        "total_p95_ms": 5331.3,
+        "audio_s": 5.04,
+        "rtf": 0.9532,
+        "x_rt": 1.0
+      },
+      {
+        "id": "u3_intake_ask",
+        "chars": 48,
+        "ttfa_med_ms": 486.3,
+        "ttfa_p95_ms": 593.8,
+        "total_med_ms": 3685.6,
+        "total_p95_ms": 4104.8,
+        "audio_s": 4.0,
+        "rtf": 0.9214,
+        "x_rt": 1.1
+      },
+      {
+        "id": "u4_notify_ack",
+        "chars": 66,
+        "ttfa_med_ms": 479.7,
+        "ttfa_p95_ms": 573.2,
+        "total_med_ms": 3527.6,
+        "total_p95_ms": 4458.6,
+        "audio_s": 3.76,
+        "rtf": 0.9382,
+        "x_rt": 1.1
+      },
+      {
+        "id": "u5_delivery_dir",
+        "chars": 76,
+        "ttfa_med_ms": 489.1,
+        "ttfa_p95_ms": 969.1,
+        "total_med_ms": 3585.4,
+        "total_p95_ms": 6956.6,
+        "audio_s": 4.0,
+        "rtf": 0.8964,
+        "x_rt": 1.1
+      },
+      {
+        "id": "u6_decline",
+        "chars": 90,
+        "ttfa_med_ms": 461.0,
+        "ttfa_p95_ms": 639.7,
+        "total_med_ms": 5213.9,
+        "total_p95_ms": 6183.7,
+        "audio_s": 5.76,
+        "rtf": 0.9052,
+        "x_rt": 1.1
+      },
+      {
+        "id": "u7_greeting",
+        "chars": 87,
+        "ttfa_med_ms": 511.4,
+        "ttfa_p95_ms": 549.3,
+        "total_med_ms": 4916.9,
+        "total_p95_ms": 6095.4,
+        "audio_s": 5.36,
+        "rtf": 0.9173,
+        "x_rt": 1.1
+      },
+      {
+        "id": "u8_long_reply",
+        "chars": 112,
+        "ttfa_med_ms": 489.5,
+        "ttfa_p95_ms": 565.5,
+        "total_med_ms": 6523.4,
+        "total_p95_ms": 7410.1,
+        "audio_s": 6.88,
+        "rtf": 0.9482,
+        "x_rt": 1.1
+      }
+    ]
+  },
+  "tts_rocm_kokoro_bf16_n5": {
+    "rocm_kokoro_warm_bf16_1_0x": [
+      {
+        "id": "u1_short_ack",
+        "chars": 30,
+        "ttfa_med_ms": 57.0,
+        "total_med_ms": 57.0,
+        "total_p95_ms": 60.4,
+        "audio_s": 2.73,
+        "rtf": 0.0209,
+        "x_rt": 47.8
+      },
+      {
+        "id": "u2_identity",
+        "chars": 62,
+        "ttfa_med_ms": 84.9,
+        "total_med_ms": 84.9,
+        "total_p95_ms": 89.0,
+        "audio_s": 4.47,
+        "rtf": 0.019,
+        "x_rt": 52.7
+      },
+      {
+        "id": "u3_intake_ask",
+        "chars": 48,
+        "ttfa_med_ms": 71.3,
+        "total_med_ms": 71.3,
+        "total_p95_ms": 74.1,
+        "audio_s": 3.58,
+        "rtf": 0.0199,
+        "x_rt": 50.2
+      },
+      {
+        "id": "u4_notify_ack",
+        "chars": 66,
+        "ttfa_med_ms": 83.2,
+        "total_med_ms": 83.2,
+        "total_p95_ms": 84.7,
+        "audio_s": 4.17,
+        "rtf": 0.0199,
+        "x_rt": 50.2
+      },
+      {
+        "id": "u5_delivery_dir",
+        "chars": 76,
+        "ttfa_med_ms": 98.3,
+        "total_med_ms": 98.3,
+        "total_p95_ms": 100.2,
+        "audio_s": 5.28,
+        "rtf": 0.0186,
+        "x_rt": 53.6
+      },
+      {
+        "id": "u6_decline",
+        "chars": 90,
+        "ttfa_med_ms": 119.7,
+        "total_med_ms": 119.7,
+        "total_p95_ms": 120.0,
+        "audio_s": 6.55,
+        "rtf": 0.0183,
+        "x_rt": 54.7
+      },
+      {
+        "id": "u7_greeting",
+        "chars": 87,
+        "ttfa_med_ms": 112.6,
+        "total_med_ms": 112.6,
+        "total_p95_ms": 201.7,
+        "audio_s": 6.12,
+        "rtf": 0.0184,
+        "x_rt": 54.4
+      },
+      {
+        "id": "u8_long_reply",
+        "chars": 112,
+        "ttfa_med_ms": 148.8,
+        "total_med_ms": 148.8,
+        "total_p95_ms": 154.7,
+        "audio_s": 7.95,
+        "rtf": 0.0187,
+        "x_rt": 53.4
+      }
+    ],
+    "rocm_kokoro_warm_bf16_1_2x": [
+      {
+        "id": "u1_short_ack",
+        "chars": 30,
+        "ttfa_med_ms": 51.6,
+        "total_med_ms": 51.6,
+        "total_p95_ms": 52.1,
+        "audio_s": 2.33,
+        "rtf": 0.0222,
+        "x_rt": 45.1
+      },
+      {
+        "id": "u2_identity",
+        "chars": 62,
+        "ttfa_med_ms": 75.8,
+        "total_med_ms": 75.8,
+        "total_p95_ms": 76.4,
+        "audio_s": 3.92,
+        "rtf": 0.0193,
+        "x_rt": 51.8
+      },
+      {
+        "id": "u3_intake_ask",
+        "chars": 48,
+        "ttfa_med_ms": 64.7,
+        "total_med_ms": 64.7,
+        "total_p95_ms": 66.9,
+        "audio_s": 3.12,
+        "rtf": 0.0207,
+        "x_rt": 48.3
+      },
+      {
+        "id": "u4_notify_ack",
+        "chars": 66,
+        "ttfa_med_ms": 72.5,
+        "total_med_ms": 72.5,
+        "total_p95_ms": 72.7,
+        "audio_s": 3.5,
+        "rtf": 0.0207,
+        "x_rt": 48.3
+      },
+      {
+        "id": "u5_delivery_dir",
+        "chars": 76,
+        "ttfa_med_ms": 88.5,
+        "total_med_ms": 88.5,
+        "total_p95_ms": 91.9,
+        "audio_s": 4.62,
+        "rtf": 0.0191,
+        "x_rt": 52.2
+      },
+      {
+        "id": "u6_decline",
+        "chars": 90,
+        "ttfa_med_ms": 107.0,
+        "total_med_ms": 107.0,
+        "total_p95_ms": 110.2,
+        "audio_s": 5.75,
+        "rtf": 0.0186,
+        "x_rt": 53.7
+      },
+      {
+        "id": "u7_greeting",
+        "chars": 87,
+        "ttfa_med_ms": 98.7,
+        "total_med_ms": 98.7,
+        "total_p95_ms": 100.0,
+        "audio_s": 5.25,
+        "rtf": 0.0188,
+        "x_rt": 53.2
+      },
+      {
+        "id": "u8_long_reply",
+        "chars": 112,
+        "ttfa_med_ms": 122.4,
+        "total_med_ms": 122.4,
+        "total_p95_ms": 124.1,
+        "audio_s": 6.75,
+        "rtf": 0.0181,
+        "x_rt": 55.1
+      }
+    ]
+  },
+  "tts_rocm_qwen3_eager_default_n1": {
+    "rocm_qwen3_tts_eager": [
+      {
+        "id": "u1_short_ack",
+        "chars": 30,
+        "ttfa_ms": 3344.3,
+        "total_ms": 3344.3,
+        "audio_s": 1.76,
+        "rtf": 1.9001,
+        "x_rt": 0.5
+      },
+      {
+        "id": "u2_identity",
+        "chars": 62,
+        "ttfa_ms": 6934.2,
+        "total_ms": 6934.2,
+        "audio_s": 3.6,
+        "rtf": 1.9262,
+        "x_rt": 0.5
+      },
+      {
+        "id": "u3_intake_ask",
+        "chars": 48,
+        "ttfa_ms": 5721.1,
+        "total_ms": 5721.1,
+        "audio_s": 3.12,
+        "rtf": 1.8337,
+        "x_rt": 0.5
+      },
+      {
+        "id": "u4_notify_ack",
+        "chars": 66,
+        "ttfa_ms": 5874.3,
+        "total_ms": 5874.3,
+        "audio_s": 3.28,
+        "rtf": 1.7909,
+        "x_rt": 0.6
+      },
+      {
+        "id": "u5_delivery_dir",
+        "chars": 76,
+        "ttfa_ms": 7417.9,
+        "total_ms": 7417.9,
+        "audio_s": 3.92,
+        "rtf": 1.8923,
+        "x_rt": 0.5
+      },
+      {
+        "id": "u6_decline",
+        "chars": 90,
+        "ttfa_ms": 11425.3,
+        "total_ms": 11425.3,
+        "audio_s": 6.08,
+        "rtf": 1.8792,
+        "x_rt": 0.5
+      },
+      {
+        "id": "u7_greeting",
+        "chars": 87,
+        "ttfa_ms": 8331.8,
+        "total_ms": 8331.8,
+        "audio_s": 4.64,
+        "rtf": 1.7956,
+        "x_rt": 0.6
+      },
+      {
+        "id": "u8_long_reply",
+        "chars": 112,
+        "ttfa_ms": 11137.3,
+        "total_ms": 11137.3,
+        "audio_s": 6.24,
+        "rtf": 1.7848,
+        "x_rt": 0.6
+      }
+    ]
+  },
+  "tts_rocm_qwen3_eager_fast_n1": {
+    "rocm_qwen3_tts_eager": [
+      {
+        "id": "u1_short_ack",
+        "chars": 30,
+        "ttfa_ms": 1997.9,
+        "total_ms": 1997.9,
+        "audio_s": 1.68,
+        "rtf": 1.1892,
+        "x_rt": 0.8
+      },
+      {
+        "id": "u2_identity",
+        "chars": 62,
+        "ttfa_ms": 3513.7,
+        "total_ms": 3513.7,
+        "audio_s": 3.84,
+        "rtf": 0.915,
+        "x_rt": 1.1
+      },
+      {
+        "id": "u3_intake_ask",
+        "chars": 48,
+        "ttfa_ms": 2262.8,
+        "total_ms": 2262.8,
+        "audio_s": 2.64,
+        "rtf": 0.8571,
+        "x_rt": 1.2
+      },
+      {
+        "id": "u4_notify_ack",
+        "chars": 66,
+        "ttfa_ms": 2831.9,
+        "total_ms": 2831.9,
+        "audio_s": 3.44,
+        "rtf": 0.8232,
+        "x_rt": 1.2
+      },
+      {
+        "id": "u5_delivery_dir",
+        "chars": 76,
+        "ttfa_ms": 3156.8,
+        "total_ms": 3156.8,
+        "audio_s": 3.84,
+        "rtf": 0.8221,
+        "x_rt": 1.2
+      },
+      {
+        "id": "u6_decline",
+        "chars": 90,
+        "ttfa_ms": 4927.6,
+        "total_ms": 4927.6,
+        "audio_s": 5.52,
+        "rtf": 0.8927,
+        "x_rt": 1.1
+      },
+      {
+        "id": "u7_greeting",
+        "chars": 87,
+        "ttfa_ms": 15110.3,
+        "total_ms": 15110.3,
+        "audio_s": 5.76,
+        "rtf": 2.6233,
+        "x_rt": 0.4
+      },
+      {
+        "id": "u8_long_reply",
+        "chars": 112,
+        "ttfa_ms": 5772.3,
+        "total_ms": 5772.3,
+        "audio_s": 6.88,
+        "rtf": 0.839,
+        "x_rt": 1.2
+      }
+    ]
+  },
+  "e2e_controlled_n3_temp0": {
+    "jpeg_bytes": 15295,
+    "temperature": 0.0,
+    "n_rounds": 3,
+    "e2e": {
+      "loom_kokoro_1_0x": {
+        "prefill_med_ms": 1046.4,
+        "per_turn": [
+          {
+            "turn": 1,
+            "id": "T1_greeting_name",
+            "stt_med_ms": 23.1,
+            "ttft_med_ms": 51.6,
+            "first_audio_med_ms": 338.5,
+            "first_audio_p95_ms": 407.9,
+            "total_turn_med_ms": 484.4,
+            "audio_med_s": 5.8,
+            "reply_chars_med": 68,
+            "notified_count": 0,
+            "end_count": 0,
+            "sample_reply": "It's nice to meet you, Alex; what brings you to the residence today?"
+          },
+          {
+            "turn": 2,
+            "id": "T2_identity_q",
+            "stt_med_ms": 23.4,
+            "ttft_med_ms": 51.9,
+            "first_audio_med_ms": 255.5,
+            "first_audio_p95_ms": 267.4,
+            "total_turn_med_ms": 333.0,
+            "audio_med_s": 5.33,
+            "reply_chars_med": 60,
+            "notified_count": 0,
+            "end_count": 0,
+            "sample_reply": "I'm the automated concierge\u2014how can I help you this morning?"
+          },
+          {
+            "turn": 3,
+            "id": "T3_delivery_notify",
+            "stt_med_ms": 24.7,
+            "ttft_med_ms": 579.5,
+            "first_audio_med_ms": 1115.5,
+            "first_audio_p95_ms": 1322.7,
+            "total_turn_med_ms": 1708.0,
+            "audio_med_s": 11.15,
+            "reply_chars_med": 152,
+            "notified_count": 3,
+            "end_count": 0,
+            "sample_reply": "I have let the household know about your delivery; it's a beautiful morning out with that clear sky. Are you waiting for someone to come out to sign for it?"
+          },
+          {
+            "turn": 4,
+            "id": "T4_post_notify_chat",
+            "stt_med_ms": 23.2,
+            "ttft_med_ms": 52.7,
+            "first_audio_med_ms": 602.0,
+            "first_audio_p95_ms": 677.9,
+            "total_turn_med_ms": 740.6,
+            "audio_med_s": 5.78,
+            "reply_chars_med": 73,
+            "notified_count": 0,
+            "end_count": 0,
+            "sample_reply": "It certainly is; I hope you have a warm jacket on while you wait."
+          },
+          {
+            "turn": 5,
+            "id": "T5_follow_up",
+            "stt_med_ms": 29.8,
+            "ttft_med_ms": 54.9,
+            "first_audio_med_ms": 567.8,
+            "first_audio_p95_ms": 569.9,
+            "total_turn_med_ms": 653.4,
+            "audio_med_s": 7.4,
+            "reply_chars_med": 97,
+            "notified_count": 0,
+            "end_count": 0,
+            "sample_reply": "I am afraid I cannot authorize leaving packages anywhere without confirmation from the household."
+          },
+          {
+            "turn": 6,
+            "id": "T6_farewell",
+            "stt_med_ms": 27.5,
+            "ttft_med_ms": 53.8,
+            "first_audio_med_ms": 709.7,
+            "first_audio_p95_ms": 725.9,
+            "total_turn_med_ms": 712.0,
+            "audio_med_s": 3.2,
+            "reply_chars_med": 40,
+            "notified_count": 0,
+            "end_count": 3,
+            "sample_reply": "Have a wonderful morning yourself!"
+          }
+        ],
+        "rounds": [
+          {
+            "round": 1,
+            "prefill_ms": 1367.7,
+            "turns": [
+              {
+                "turn": 1,
+                "id": "T1_greeting_name",
+                "stt_ms": 23.2,
+                "ttft_ms": 52.4,
+                "first_audio_ms": 338.5,
+                "total_turn_ms": 496.8,
+                "audio_s": 5.8,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 68,
+                "reply": "It's nice to meet you, Alex; what brings you to the residence today?"
+              },
+              {
+                "turn": 2,
+                "id": "T2_identity_q",
+                "stt_ms": 22.9,
+                "ttft_ms": 52.3,
+                "first_audio_ms": 251.2,
+                "total_turn_ms": 333.0,
+                "audio_s": 5.33,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 60,
+                "reply": "I'm the automated concierge\u2014how can I help you this morning?"
+              },
+              {
+                "turn": 3,
+                "id": "T3_delivery_notify",
+                "stt_ms": 24.7,
+                "ttft_ms": 591.4,
+                "first_audio_ms": 1115.5,
+                "total_turn_ms": 1708.0,
+                "audio_s": 11.15,
+                "clauses": 3,
+                "notified": true,
+                "end_session": false,
+                "reply_chars": 156,
+                "reply": "I have let the household know about your delivery; it's a beautiful morning out with that clear sky. Are you waiting for someone to come out to sign for it?"
+              },
+              {
+                "turn": 4,
+                "id": "T4_post_notify_chat",
+                "stt_ms": 27.6,
+                "ttft_ms": 52.7,
+                "first_audio_ms": 552.3,
+                "total_turn_ms": 610.6,
+                "audio_s": 5.55,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 65,
+                "reply": "It certainly is; I hope you have a warm jacket on while you wait."
+              },
+              {
+                "turn": 5,
+                "id": "T5_follow_up",
+                "stt_ms": 38.1,
+                "ttft_ms": 54.7,
+                "first_audio_ms": 569.9,
+                "total_turn_ms": 653.4,
+                "audio_s": 7.4,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 97,
+                "reply": "I am afraid I cannot authorize leaving packages anywhere without confirmation from the household."
+              },
+              {
+                "turn": 6,
+                "id": "T6_farewell",
+                "stt_ms": 27.5,
+                "ttft_ms": 311.8,
+                "first_audio_ms": 554.2,
+                "total_turn_ms": 557.1,
+                "audio_s": 3.17,
+                "clauses": 1,
+                "notified": false,
+                "end_session": true,
+                "reply_chars": 34,
+                "reply": "Have a wonderful morning yourself!"
+              }
+            ]
+          },
+          {
+            "round": 2,
+            "prefill_ms": 1046.4,
+            "turns": [
+              {
+                "turn": 1,
+                "id": "T1_greeting_name",
+                "stt_ms": 23.1,
+                "ttft_ms": 51.2,
+                "first_audio_ms": 330.0,
+                "total_turn_ms": 484.4,
+                "audio_s": 5.8,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 68,
+                "reply": "It's nice to meet you, Alex; what brings you to the residence today?"
+              },
+              {
+                "turn": 2,
+                "id": "T2_identity_q",
+                "stt_ms": 23.4,
+                "ttft_ms": 50.8,
+                "first_audio_ms": 267.4,
+                "total_turn_ms": 363.8,
+                "audio_s": 5.47,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 61,
+                "reply": "I am the automated concierge\u2014how can I help you this morning?"
+              },
+              {
+                "turn": 3,
+                "id": "T3_delivery_notify",
+                "stt_ms": 28.9,
+                "ttft_ms": 579.5,
+                "first_audio_ms": 997.2,
+                "total_turn_ms": 1605.1,
+                "audio_s": 11.15,
+                "clauses": 3,
+                "notified": true,
+                "end_session": false,
+                "reply_chars": 152,
+                "reply": "I see the household has been notified; it looks like a lovely clear morning out there. Are you waiting for someone to come out to sign for that package?"
+              },
+              {
+                "turn": 4,
+                "id": "T4_post_notify_chat",
+                "stt_ms": 23.2,
+                "ttft_ms": 56.2,
+                "first_audio_ms": 602.0,
+                "total_turn_ms": 813.8,
+                "audio_s": 8.05,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 99,
+                "reply": "It is indeed crisp out with that 36-degree temperature. I hope you are staying warm while you wait."
+              },
+              {
+                "turn": 5,
+                "id": "T5_follow_up",
+                "stt_ms": 24.2,
+                "ttft_ms": 60.0,
+                "first_audio_ms": 472.9,
+                "total_turn_ms": 521.8,
+                "audio_s": 7.0,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 82,
+                "reply": "I recommend waiting for the occupants to come out to handle the signature for you."
+              },
+              {
+                "turn": 6,
+                "id": "T6_farewell",
+                "stt_ms": 28.6,
+                "ttft_ms": 53.8,
+                "first_audio_ms": 709.7,
+                "total_turn_ms": 712.0,
+                "audio_s": 3.2,
+                "clauses": 1,
+                "notified": false,
+                "end_session": true,
+                "reply_chars": 40,
+                "reply": "You too; enjoy the rest of your morning."
+              }
+            ]
+          },
+          {
+            "round": 3,
+            "prefill_ms": 1017.0,
+            "turns": [
+              {
+                "turn": 1,
+                "id": "T1_greeting_name",
+                "stt_ms": 22.6,
+                "ttft_ms": 51.6,
+                "first_audio_ms": 407.9,
+                "total_turn_ms": 410.3,
+                "audio_s": 3.12,
+                "clauses": 1,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 39,
+                "reply": "What brings you to the residence today?"
+              },
+              {
+                "turn": 2,
+                "id": "T2_identity_q",
+                "stt_ms": 28.0,
+                "ttft_ms": 51.9,
+                "first_audio_ms": 255.5,
+                "total_turn_ms": 331.7,
+                "audio_s": 5.33,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 60,
+                "reply": "I'm the automated concierge\u2014how can I help you this morning?"
+              },
+              {
+                "turn": 3,
+                "id": "T3_delivery_notify",
+                "stt_ms": 22.1,
+                "ttft_ms": 508.2,
+                "first_audio_ms": 1322.7,
+                "total_turn_ms": 1751.9,
+                "audio_s": 9.38,
+                "clauses": 2,
+                "notified": true,
+                "end_session": false,
+                "reply_chars": 142,
+                "reply": "I see you have a package; I've let the household know you're here. It's a beautiful, clear morning out there\u2014are you having a good day so far?"
+              },
+              {
+                "turn": 4,
+                "id": "T4_post_notify_chat",
+                "stt_ms": 21.9,
+                "ttft_ms": 52.4,
+                "first_audio_ms": 677.9,
+                "total_turn_ms": 740.6,
+                "audio_s": 5.78,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 73,
+                "reply": "It certainly is; I hope you have a warm spot to wait while they come out."
+              },
+              {
+                "turn": 5,
+                "id": "T5_follow_up",
+                "stt_ms": 29.8,
+                "ttft_ms": 54.9,
+                "first_audio_ms": 567.8,
+                "total_turn_ms": 782.8,
+                "audio_s": 7.95,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 100,
+                "reply": "I'm afraid I can't authorize leaving packages anywhere, but I can keep monitoring the porch for you."
+              },
+              {
+                "turn": 6,
+                "id": "T6_farewell",
+                "stt_ms": 22.9,
+                "ttft_ms": 53.7,
+                "first_audio_ms": 725.9,
+                "total_turn_ms": 728.4,
+                "audio_s": 3.2,
+                "clauses": 1,
+                "notified": false,
+                "end_session": true,
+                "reply_chars": 40,
+                "reply": "You too; enjoy the rest of your morning."
+              }
+            ]
+          }
+        ]
+      },
+      "loom_kokoro_1_2x": {
+        "prefill_med_ms": 1026.3,
+        "per_turn": [
+          {
+            "turn": 1,
+            "id": "T1_greeting_name",
+            "stt_med_ms": 23.1,
+            "ttft_med_ms": 52.6,
+            "first_audio_med_ms": 336.1,
+            "first_audio_p95_ms": 337.1,
+            "total_turn_med_ms": 339.6,
+            "audio_med_s": 2.67,
+            "reply_chars_med": 39,
+            "notified_count": 0,
+            "end_count": 0,
+            "sample_reply": "What brings you to the residence today?"
+          },
+          {
+            "turn": 2,
+            "id": "T2_identity_q",
+            "stt_med_ms": 27.4,
+            "ttft_med_ms": 53.3,
+            "first_audio_med_ms": 252.7,
+            "first_audio_p95_ms": 274.0,
+            "total_turn_med_ms": 327.7,
+            "audio_med_s": 4.65,
+            "reply_chars_med": 60,
+            "notified_count": 0,
+            "end_count": 0,
+            "sample_reply": "I'm the automated concierge\u2014how can I help you this morning?"
+          },
+          {
+            "turn": 3,
+            "id": "T3_delivery_notify",
+            "stt_med_ms": 27.8,
+            "ttft_med_ms": 630.0,
+            "first_audio_med_ms": 1074.6,
+            "first_audio_p95_ms": 1104.3,
+            "total_turn_med_ms": 1564.4,
+            "audio_med_s": 9.05,
+            "reply_chars_med": 141,
+            "notified_count": 3,
+            "end_count": 0,
+            "sample_reply": "I have let the household know about the delivery. It looks like a beautiful clear morning out there; are you having a good day so far?"
+          },
+          {
+            "turn": 4,
+            "id": "T4_post_notify_chat",
+            "stt_med_ms": 22.5,
+            "ttft_med_ms": 52.9,
+            "first_audio_med_ms": 560.5,
+            "first_audio_p95_ms": 625.3,
+            "total_turn_med_ms": 681.5,
+            "audio_med_s": 5.1,
+            "reply_chars_med": 73,
+            "notified_count": 0,
+            "end_count": 0,
+            "sample_reply": "It certainly is; I hope you have a warm spot to wait while they come out."
+          },
+          {
+            "turn": 5,
+            "id": "T5_follow_up",
+            "stt_med_ms": 26.4,
+            "ttft_med_ms": 54.2,
+            "first_audio_med_ms": 521.5,
+            "first_audio_p95_ms": 531.7,
+            "total_turn_med_ms": 758.9,
+            "audio_med_s": 6.97,
+            "reply_chars_med": 104,
+            "notified_count": 0,
+            "end_count": 0,
+            "sample_reply": "I am unable to authorize leaving packages anywhere, so please wait for someone to come out to collect it."
+          },
+          {
+            "turn": 6,
+            "id": "T6_farewell",
+            "stt_med_ms": 23.2,
+            "ttft_med_ms": 53.8,
+            "first_audio_med_ms": 705.3,
+            "first_audio_p95_ms": 1435.1,
+            "total_turn_med_ms": 707.2,
+            "audio_med_s": 2.8,
+            "reply_chars_med": 40,
+            "notified_count": 0,
+            "end_count": 3,
+            "sample_reply": "You too, have a wonderful morning!"
+          }
+        ],
+        "rounds": [
+          {
+            "round": 1,
+            "prefill_ms": 1007.3,
+            "turns": [
+              {
+                "turn": 1,
+                "id": "T1_greeting_name",
+                "stt_ms": 23.6,
+                "ttft_ms": 52.6,
+                "first_audio_ms": 334.3,
+                "total_turn_ms": 336.2,
+                "audio_s": 2.67,
+                "clauses": 1,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 39,
+                "reply": "What brings you to the residence today?"
+              },
+              {
+                "turn": 2,
+                "id": "T2_identity_q",
+                "stt_ms": 27.4,
+                "ttft_ms": 51.9,
+                "first_audio_ms": 251.7,
+                "total_turn_ms": 326.0,
+                "audio_s": 4.65,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 60,
+                "reply": "I'm the automated concierge\u2014how can I help you this morning?"
+              },
+              {
+                "turn": 3,
+                "id": "T3_delivery_notify",
+                "stt_ms": 27.8,
+                "ttft_ms": 630.0,
+                "first_audio_ms": 1074.6,
+                "total_turn_ms": 1532.1,
+                "audio_s": 8.03,
+                "clauses": 2,
+                "notified": true,
+                "end_session": false,
+                "reply_chars": 134,
+                "reply": "I have let the household know about the delivery. It looks like a beautiful clear morning out there; are you having a good day so far?"
+              },
+              {
+                "turn": 4,
+                "id": "T4_post_notify_chat",
+                "stt_ms": 26.9,
+                "ttft_ms": 53.9,
+                "first_audio_ms": 625.3,
+                "total_turn_ms": 681.5,
+                "audio_s": 5.1,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 73,
+                "reply": "It certainly is; I hope you have a warm spot to wait while they come out."
+              },
+              {
+                "turn": 5,
+                "id": "T5_follow_up",
+                "stt_ms": 49.6,
+                "ttft_ms": 55.0,
+                "first_audio_ms": 531.7,
+                "total_turn_ms": 758.9,
+                "audio_s": 6.97,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 105,
+                "reply": "I am unable to authorize leaving packages anywhere, so please wait for someone to come out to collect it."
+              },
+              {
+                "turn": 6,
+                "id": "T6_farewell",
+                "stt_ms": 28.7,
+                "ttft_ms": 55.7,
+                "first_audio_ms": 1435.1,
+                "total_turn_ms": 1436.4,
+                "audio_s": 2.52,
+                "clauses": 1,
+                "notified": false,
+                "end_session": true,
+                "reply_chars": 34,
+                "reply": "You too, have a wonderful morning!"
+              }
+            ]
+          },
+          {
+            "round": 2,
+            "prefill_ms": 1026.3,
+            "turns": [
+              {
+                "turn": 1,
+                "id": "T1_greeting_name",
+                "stt_ms": 23.0,
+                "ttft_ms": 51.2,
+                "first_audio_ms": 337.1,
+                "total_turn_ms": 339.6,
+                "audio_s": 2.67,
+                "clauses": 1,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 39,
+                "reply": "What brings you to the residence today?"
+              },
+              {
+                "turn": 2,
+                "id": "T2_identity_q",
+                "stt_ms": 22.2,
+                "ttft_ms": 53.3,
+                "first_audio_ms": 252.7,
+                "total_turn_ms": 327.7,
+                "audio_s": 4.65,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 60,
+                "reply": "I'm the automated concierge\u2014how can I help you this morning?"
+              },
+              {
+                "turn": 3,
+                "id": "T3_delivery_notify",
+                "stt_ms": 28.2,
+                "ttft_ms": 577.6,
+                "first_audio_ms": 1057.0,
+                "total_turn_ms": 1564.4,
+                "audio_s": 9.05,
+                "clauses": 3,
+                "notified": true,
+                "end_session": false,
+                "reply_chars": 141,
+                "reply": "I see the household has been notified; it's a beautiful, clear morning out there. Are you hoping to leave the package somewhere safe for now?"
+              },
+              {
+                "turn": 4,
+                "id": "T4_post_notify_chat",
+                "stt_ms": 22.5,
+                "ttft_ms": 52.9,
+                "first_audio_ms": 518.1,
+                "total_turn_ms": 568.9,
+                "audio_s": 4.83,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 65,
+                "reply": "It certainly is; I hope you have a warm jacket on while you wait."
+              },
+              {
+                "turn": 5,
+                "id": "T5_follow_up",
+                "stt_ms": 26.4,
+                "ttft_ms": 54.1,
+                "first_audio_ms": 521.5,
+                "total_turn_ms": 710.5,
+                "audio_s": 6.75,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 100,
+                "reply": "I'm afraid I can't authorize leaving packages anywhere, but I can keep monitoring the porch for you."
+              },
+              {
+                "turn": 6,
+                "id": "T6_farewell",
+                "stt_ms": 23.2,
+                "ttft_ms": 53.4,
+                "first_audio_ms": 705.3,
+                "total_turn_ms": 707.2,
+                "audio_s": 2.8,
+                "clauses": 1,
+                "notified": false,
+                "end_session": true,
+                "reply_chars": 40,
+                "reply": "You too; enjoy the rest of your morning."
+              }
+            ]
+          },
+          {
+            "round": 3,
+            "prefill_ms": 1099.2,
+            "turns": [
+              {
+                "turn": 1,
+                "id": "T1_greeting_name",
+                "stt_ms": 23.1,
+                "ttft_ms": 57.3,
+                "first_audio_ms": 336.1,
+                "total_turn_ms": 487.9,
+                "audio_s": 5.35,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 75,
+                "reply": "It's nice to meet you, Alex; what brings you to the residence this morning?"
+              },
+              {
+                "turn": 2,
+                "id": "T2_identity_q",
+                "stt_ms": 37.0,
+                "ttft_ms": 54.0,
+                "first_audio_ms": 274.0,
+                "total_turn_ms": 355.2,
+                "audio_s": 4.65,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 60,
+                "reply": "I'm the automated concierge\u2014how can I help you this morning?"
+              },
+              {
+                "turn": 3,
+                "id": "T3_delivery_notify",
+                "stt_ms": 24.0,
+                "ttft_ms": 635.4,
+                "first_audio_ms": 1104.3,
+                "total_turn_ms": 1606.7,
+                "audio_s": 9.85,
+                "clauses": 3,
+                "notified": true,
+                "end_session": false,
+                "reply_chars": 163,
+                "reply": "I have let the household know about the package; it looks like a lovely clear morning out there. Are you hoping to leave the package somewhere safe while you wait?"
+              },
+              {
+                "turn": 4,
+                "id": "T4_post_notify_chat",
+                "stt_ms": 22.3,
+                "ttft_ms": 52.2,
+                "first_audio_ms": 560.5,
+                "total_turn_ms": 821.7,
+                "audio_s": 8.05,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 126,
+                "reply": "It certainly is; I hope you have a warm coat on! Please let me know if there is anything else I can do for you while you wait."
+              },
+              {
+                "turn": 5,
+                "id": "T5_follow_up",
+                "stt_ms": 24.2,
+                "ttft_ms": 54.2,
+                "first_audio_ms": 462.4,
+                "total_turn_ms": 793.4,
+                "audio_s": 7.0,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 104,
+                "reply": "I can't authorize leaving items unattended, but I can certainly keep an eye out for someone to meet you."
+              },
+              {
+                "turn": 6,
+                "id": "T6_farewell",
+                "stt_ms": 22.5,
+                "ttft_ms": 53.8,
+                "first_audio_ms": 646.3,
+                "total_turn_ms": 648.3,
+                "audio_s": 2.8,
+                "clauses": 1,
+                "notified": false,
+                "end_session": true,
+                "reply_chars": 40,
+                "reply": "You too; enjoy the rest of your morning!"
+              }
+            ]
+          }
+        ]
+      },
+      "loom_qwen3_1_0x": {
+        "prefill_med_ms": 1354.8,
+        "per_turn": [
+          {
+            "turn": 1,
+            "id": "T1_greeting_name",
+            "stt_med_ms": 25.3,
+            "ttft_med_ms": 63.8,
+            "first_audio_med_ms": 808.4,
+            "first_audio_p95_ms": 959.2,
+            "total_turn_med_ms": 4028.0,
+            "audio_med_s": 4.4,
+            "reply_chars_med": 68,
+            "notified_count": 0,
+            "end_count": 0,
+            "sample_reply": "What brings you to the residence today?"
+          },
+          {
+            "turn": 2,
+            "id": "T2_identity_q",
+            "stt_med_ms": 26.6,
+            "ttft_med_ms": 51.9,
+            "first_audio_med_ms": 639.6,
+            "first_audio_p95_ms": 648.2,
+            "total_turn_med_ms": 3787.2,
+            "audio_med_s": 4.16,
+            "reply_chars_med": 60,
+            "notified_count": 0,
+            "end_count": 0,
+            "sample_reply": "I am the automated concierge\u2014how can I help you this morning?"
+          },
+          {
+            "turn": 3,
+            "id": "T3_delivery_notify",
+            "stt_med_ms": 23.7,
+            "ttft_med_ms": 606.7,
+            "first_audio_med_ms": 1449.0,
+            "first_audio_p95_ms": 1533.5,
+            "total_turn_med_ms": 7914.4,
+            "audio_med_s": 8.0,
+            "reply_chars_med": 151,
+            "notified_count": 3,
+            "end_count": 0,
+            "sample_reply": "I've let the household know about the delivery. It's a beautiful, clear morning out there; are you having a good day so far?"
+          },
+          {
+            "turn": 4,
+            "id": "T4_post_notify_chat",
+            "stt_med_ms": 28.9,
+            "ttft_med_ms": 51.6,
+            "first_audio_med_ms": 895.4,
+            "first_audio_p95_ms": 990.5,
+            "total_turn_med_ms": 5793.8,
+            "audio_med_s": 5.92,
+            "reply_chars_med": 73,
+            "notified_count": 0,
+            "end_count": 0,
+            "sample_reply": "It certainly is; I hope you have a warm spot to wait while they come out."
+          },
+          {
+            "turn": 5,
+            "id": "T5_follow_up",
+            "stt_med_ms": 25.7,
+            "ttft_med_ms": 53.1,
+            "first_audio_med_ms": 916.4,
+            "first_audio_p95_ms": 967.9,
+            "total_turn_med_ms": 6343.4,
+            "audio_med_s": 6.08,
+            "reply_chars_med": 95,
+            "notified_count": 0,
+            "end_count": 0,
+            "sample_reply": "I am unable to authorize leaving packages outside, but I can keep monitoring the porch for you."
+          },
+          {
+            "turn": 6,
+            "id": "T6_farewell",
+            "stt_med_ms": 28.2,
+            "ttft_med_ms": 292.2,
+            "first_audio_med_ms": 1156.1,
+            "first_audio_p95_ms": 1161.1,
+            "total_turn_med_ms": 3203.1,
+            "audio_med_s": 2.64,
+            "reply_chars_med": 40,
+            "notified_count": 0,
+            "end_count": 3,
+            "sample_reply": "You too, have a wonderful morning."
+          }
+        ],
+        "rounds": [
+          {
+            "round": 1,
+            "prefill_ms": 3480.7,
+            "turns": [
+              {
+                "turn": 1,
+                "id": "T1_greeting_name",
+                "stt_ms": 36.6,
+                "ttft_ms": 134.4,
+                "first_audio_ms": 959.2,
+                "total_turn_ms": 2622.7,
+                "audio_s": 2.4,
+                "clauses": 1,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 39,
+                "reply": "What brings you to the residence today?"
+              },
+              {
+                "turn": 2,
+                "id": "T2_identity_q",
+                "stt_ms": 26.6,
+                "ttft_ms": 51.1,
+                "first_audio_ms": 629.5,
+                "total_turn_ms": 4014.8,
+                "audio_s": 4.72,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 61,
+                "reply": "I am the automated concierge\u2014how can I help you this morning?"
+              },
+              {
+                "turn": 3,
+                "id": "T3_delivery_notify",
+                "stt_ms": 29.3,
+                "ttft_ms": 623.7,
+                "first_audio_ms": 1449.0,
+                "total_turn_ms": 6824.0,
+                "audio_s": 6.72,
+                "clauses": 2,
+                "notified": true,
+                "end_session": false,
+                "reply_chars": 124,
+                "reply": "I've let the household know about the delivery. It's a beautiful, clear morning out there; are you having a good day so far?"
+              },
+              {
+                "turn": 4,
+                "id": "T4_post_notify_chat",
+                "stt_ms": 28.9,
+                "ttft_ms": 51.4,
+                "first_audio_ms": 990.5,
+                "total_turn_ms": 5793.8,
+                "audio_s": 5.92,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 73,
+                "reply": "It certainly is; I hope you have a warm spot to wait while they come out."
+              },
+              {
+                "turn": 5,
+                "id": "T5_follow_up",
+                "stt_ms": 25.7,
+                "ttft_ms": 52.8,
+                "first_audio_ms": 866.0,
+                "total_turn_ms": 6297.7,
+                "audio_s": 6.08,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 95,
+                "reply": "I am unable to authorize leaving packages outside, but I can keep monitoring the porch for you."
+              },
+              {
+                "turn": 6,
+                "id": "T6_farewell",
+                "stt_ms": 42.1,
+                "ttft_ms": 292.2,
+                "first_audio_ms": 1161.1,
+                "total_turn_ms": 3203.1,
+                "audio_s": 2.64,
+                "clauses": 1,
+                "notified": false,
+                "end_session": true,
+                "reply_chars": 34,
+                "reply": "You too, have a wonderful morning."
+              }
+            ]
+          },
+          {
+            "round": 2,
+            "prefill_ms": 1354.8,
+            "turns": [
+              {
+                "turn": 1,
+                "id": "T1_greeting_name",
+                "stt_ms": 25.3,
+                "ttft_ms": 60.8,
+                "first_audio_ms": 730.8,
+                "total_turn_ms": 4028.0,
+                "audio_s": 4.4,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 68,
+                "reply": "It's nice to meet you, Alex; what brings you to the residence today?"
+              },
+              {
+                "turn": 2,
+                "id": "T2_identity_q",
+                "stt_ms": 27.9,
+                "ttft_ms": 51.9,
+                "first_audio_ms": 648.2,
+                "total_turn_ms": 3656.1,
+                "audio_s": 4.16,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 60,
+                "reply": "I'm the automated concierge\u2014how can I help you this morning?"
+              },
+              {
+                "turn": 3,
+                "id": "T3_delivery_notify",
+                "stt_ms": 22.8,
+                "ttft_ms": 606.7,
+                "first_audio_ms": 1411.3,
+                "total_turn_ms": 10185.2,
+                "audio_s": 10.56,
+                "clauses": 3,
+                "notified": true,
+                "end_session": false,
+                "reply_chars": 155,
+                "reply": "I see the household has been notified; it's a beautiful morning out with that clear sky. Are you hoping to leave the package somewhere safe while you wait?"
+              },
+              {
+                "turn": 4,
+                "id": "T4_post_notify_chat",
+                "stt_ms": 23.1,
+                "ttft_ms": 52.1,
+                "first_audio_ms": 895.4,
+                "total_turn_ms": 5970.2,
+                "audio_s": 6.32,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 87,
+                "reply": "It certainly is; I hope you have a warm coat on while you wait for someone to come out."
+              },
+              {
+                "turn": 5,
+                "id": "T5_follow_up",
+                "stt_ms": 29.0,
+                "ttft_ms": 54.0,
+                "first_audio_ms": 967.9,
+                "total_turn_ms": 6474.5,
+                "audio_s": 6.08,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 87,
+                "reply": "I'm afraid I can't authorize leaving packages anywhere until someone comes to the door."
+              },
+              {
+                "turn": 6,
+                "id": "T6_farewell",
+                "stt_ms": 28.2,
+                "ttft_ms": 298.3,
+                "first_audio_ms": 1073.4,
+                "total_turn_ms": 3244.6,
+                "audio_s": 2.64,
+                "clauses": 1,
+                "notified": false,
+                "end_session": true,
+                "reply_chars": 40,
+                "reply": "You too; enjoy the rest of your morning!"
+              }
+            ]
+          },
+          {
+            "round": 3,
+            "prefill_ms": 1068.2,
+            "turns": [
+              {
+                "turn": 1,
+                "id": "T1_greeting_name",
+                "stt_ms": 24.7,
+                "ttft_ms": 63.8,
+                "first_audio_ms": 808.4,
+                "total_turn_ms": 4285.7,
+                "audio_s": 4.4,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 68,
+                "reply": "It's nice to meet you, Alex; what brings you to the residence today?"
+              },
+              {
+                "turn": 2,
+                "id": "T2_identity_q",
+                "stt_ms": 24.8,
+                "ttft_ms": 54.7,
+                "first_audio_ms": 639.6,
+                "total_turn_ms": 3787.2,
+                "audio_s": 4.16,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 60,
+                "reply": "I'm the automated concierge\u2014how can I help you this morning?"
+              },
+              {
+                "turn": 3,
+                "id": "T3_delivery_notify",
+                "stt_ms": 23.7,
+                "ttft_ms": 590.9,
+                "first_audio_ms": 1533.5,
+                "total_turn_ms": 7914.4,
+                "audio_s": 8.0,
+                "clauses": 3,
+                "notified": true,
+                "end_session": false,
+                "reply_chars": 151,
+                "reply": "I have let the household know about your package; it looks like a beautiful, clear morning out there. Are you planning to wait right here for a moment?"
+              },
+              {
+                "turn": 4,
+                "id": "T4_post_notify_chat",
+                "stt_ms": 49.5,
+                "ttft_ms": 51.6,
+                "first_audio_ms": 867.3,
+                "total_turn_ms": 4417.1,
+                "audio_s": 4.56,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 65,
+                "reply": "It certainly is; I hope you have a warm jacket on while you wait."
+              },
+              {
+                "turn": 5,
+                "id": "T5_follow_up",
+                "stt_ms": 24.8,
+                "ttft_ms": 53.1,
+                "first_audio_ms": 916.4,
+                "total_turn_ms": 6343.4,
+                "audio_s": 6.48,
+                "clauses": 2,
+                "notified": false,
+                "end_session": false,
+                "reply_chars": 119,
+                "reply": "I'm afraid I cannot authorize leaving packages outside, so please let me know if you need anything else while you wait."
+              },
+              {
+                "turn": 6,
+                "id": "T6_farewell",
+                "stt_ms": 23.1,
+                "ttft_ms": 53.5,
+                "first_audio_ms": 1156.1,
+                "total_turn_ms": 2914.3,
+                "audio_s": 2.64,
+                "clauses": 1,
+                "notified": false,
+                "end_session": true,
+                "reply_chars": 40,
+                "reply": "You too; enjoy the rest of your morning!"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,311 @@
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from .prompts import DEFAULT_PROMPTS_DIR, load_prompt_catalog
+
+LOGGER = logging.getLogger(__name__)
+
+
+def _resolve_default_lock_path() -> Path:
+    repo_candidate = Path(__file__).resolve().parents[2] / "locks" / "loom-models.json"
+    if repo_candidate.is_file():
+        return repo_candidate
+    container_candidate = Path("/app/locks/loom-models.json")
+    if container_candidate.is_file():
+        return container_candidate
+    return Path.cwd() / "locks" / "loom-models.json"
+
+
+def _resolve_default_rocm_lock_path() -> Path:
+    repo_candidate = Path(__file__).resolve().parents[2] / "locks" / "rocm-models.json"
+    if repo_candidate.is_file():
+        return repo_candidate
+    container_candidate = Path("/app/locks/rocm-models.json")
+    if container_candidate.is_file():
+        return container_candidate
+    return Path.cwd() / "locks" / "rocm-models.json"
+
+
+DEFAULT_LOCK_PATH = _resolve_default_lock_path()
+DEFAULT_ROCM_LOCK_PATH = _resolve_default_rocm_lock_path()
+
+
+class Settings(BaseSettings):
+    """Strict 100% local Halo AI + Loom doorbell agent configuration."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True)
+
+    passive_mode: bool = Field(default=True, validation_alias="PASSIVE_MODE")
+    listen_host: str = Field(default="127.0.0.1", validation_alias="LISTEN_HOST")
+    listen_port: int = Field(default=8189, validation_alias="LISTEN_PORT")
+
+    # Externalized prompts & local inference backend ("loom", "openai_compat", or "rocm" bench)
+    inference_backend: Literal["loom", "openai_compat", "rocm"] = Field(
+        default="loom", validation_alias="INFERENCE_BACKEND"
+    )
+    # Generic OpenAI-compatible local inference endpoints (used when INFERENCE_BACKEND=openai_compat)
+    stt_url: str = Field(default="http://127.0.0.1:8000", validation_alias="STT_URL")
+    stt_model: str = Field(default="whisper-1", validation_alias="STT_MODEL")
+    llm_url: str = Field(default="http://127.0.0.1:8001", validation_alias="LLM_URL")
+    llm_model: str = Field(default="gemma-4-E4B-it", validation_alias="LLM_MODEL")
+    tts_url: str = Field(default="http://127.0.0.1:8002", validation_alias="TTS_URL")
+    tts_model: str = Field(default="kokoro", validation_alias="TTS_MODEL")
+    tts_voice: str = Field(default="af_heart", validation_alias="TTS_VOICE")
+    inference_api_key: SecretStr | None = Field(default=None, validation_alias="INFERENCE_API_KEY")
+    prompts_dir: Path = Field(default=DEFAULT_PROMPTS_DIR, validation_alias="PROMPTS_DIR")
+    local_prompts_dir: Path | None = Field(default=None, validation_alias="LOCAL_PROMPTS_DIR")
+    system_prompt_path: Path | None = Field(default=None, validation_alias="SYSTEM_PROMPT_PATH")
+    zones_config_path: Path | None = Field(default=None, validation_alias="ZONES_CONFIG_PATH")
+    loom_lock_path: Path = Field(default=DEFAULT_LOCK_PATH, validation_alias="LOOM_LOCK_PATH")
+    loom_speech_url: str = Field(
+        default="http://127.0.0.1:13320", validation_alias="LOOM_SPEECH_URL"
+    )
+    loom_llm_url: str = Field(default="http://127.0.0.1:13321", validation_alias="LOOM_LLM_URL")
+    loom_tts_url: str = Field(default="", validation_alias="LOOM_TTS_URL")
+    loom_tts_model: str = Field(default="", validation_alias="LOOM_TTS_MODEL")
+    loom_tts_voice: str = Field(default="aiden", validation_alias="LOOM_TTS_VOICE")
+    loom_tts_speed: float = Field(default=1.0, ge=0.5, le=2.0, validation_alias="LOOM_TTS_SPEED")
+    loom_tts_pronunciations: dict[str, str] = Field(
+        default_factory=dict, validation_alias="LOOM_TTS_PRONUNCIATIONS"
+    )
+    loom_request_timeout_seconds: float = Field(
+        default=15.0, validation_alias="LOOM_REQUEST_TIMEOUT_SECONDS"
+    )
+
+    # First-class PyTorch ROCm + llama.cpp ROCm backend endpoints on Halo (127.0.0.1)
+    rocm_lock_path: Path = Field(default=DEFAULT_ROCM_LOCK_PATH, validation_alias="ROCM_LOCK_PATH")
+    rocm_speech_url: str = Field(
+        default="http://127.0.0.1:13330", validation_alias="ROCM_SPEECH_URL"
+    )
+    rocm_llm_url: str = Field(default="http://127.0.0.1:13331", validation_alias="ROCM_LLM_URL")
+    rocm_llm_slot_id: int = Field(default=0, ge=-1, le=64, validation_alias="ROCM_LLM_SLOT_ID")
+    rocm_llm_aux_slot_id: int = Field(
+        default=1, ge=-1, le=64, validation_alias="ROCM_LLM_AUX_SLOT_ID"
+    )
+    rocm_request_timeout_seconds: float = Field(
+        default=20.0, validation_alias="ROCM_REQUEST_TIMEOUT_SECONDS"
+    )
+
+    # Native 10 ms WebRTC APM worker (Full-Duplex AEC + Noise Suppression)
+    aec_worker_command: str = Field(
+        default="/usr/local/bin/doorbell-webrtc-apm-worker --engine native_webrtc_apm --stream-delay-ms {stream_delay_ms}",
+        validation_alias="AEC_WORKER_COMMAND",
+    )
+    aec_stream_delay_ms: int = Field(
+        default=160, ge=0, le=500, validation_alias="AEC_STREAM_DELAY_MS"
+    )
+    aec_render_lead_ms: int = Field(
+        default=360, ge=0, le=1500, validation_alias="AEC_RENDER_LEAD_MS"
+    )
+    post_playback_echo_tail_ms: int = Field(
+        default=1350, ge=0, le=2500, validation_alias="POST_PLAYBACK_ECHO_TAIL_MS"
+    )
+    aec_require_native_engine: bool = Field(
+        default=True, validation_alias="AEC_REQUIRE_NATIVE_ENGINE"
+    )
+
+    # go2rtc audio transport (outbound WebRTC /api/webrtc + in-process PyAV; zero ffmpeg, zero inbound WAV)
+    go2rtc_base_url: str = Field(
+        default="http://192.0.2.20:1984", validation_alias="GO2RTC_BASE_URL"
+    )
+    go2rtc_rtsp_url: str = Field(
+        default="rtsp://192.0.2.20:8554/front_doorbell?audio",
+        validation_alias="GO2RTC_RTSP_URL",
+    )
+    go2rtc_mic_stream: str = Field(default="", validation_alias="GO2RTC_MIC_STREAM")
+    go2rtc_snapshot_stream: str = Field(default="", validation_alias="GO2RTC_SNAPSHOT_STREAM")
+    go2rtc_talk_stream: str = Field(
+        default="front_doorbell_agent_talk",
+        validation_alias="GO2RTC_TALK_STREAM",
+    )
+    output_silence_preroll_seconds: float = Field(
+        default=0.14, ge=0.0, le=3.0, validation_alias="OUTPUT_SILENCE_PREROLL_SECONDS"
+    )
+    output_burst_preroll_frames: int = Field(
+        default=6, ge=0, le=30, validation_alias="OUTPUT_BURST_PREROLL_FRAMES"
+    )
+    tts_vocoder_cushion_scale: float = Field(
+        default=1.0, ge=0.0, le=2.0, validation_alias="TTS_VOCODER_CUSHION_SCALE"
+    )
+    # Local CPU Silero VAD v5 wind gate & acoustic turn-end silence tuning
+    silero_vad_enabled: bool = Field(default=True, validation_alias="SILERO_VAD_ENABLED")
+    silero_vad_threshold: float = Field(
+        default=0.45, ge=0.05, le=0.95, validation_alias="SILERO_VAD_THRESHOLD"
+    )
+    end_silence_ms: int = Field(default=470, ge=120, le=2500, validation_alias="END_SILENCE_MS")
+    # Opt-in speculative EOU peek (fail-closed / OFF by default)
+    speculative_eou_enabled: bool = Field(default=False, validation_alias="SPECULATIVE_EOU_ENABLED")
+    speculative_eou_pause_ms: int = Field(
+        default=160, ge=60, le=1000, validation_alias="SPECULATIVE_EOU_PAUSE_MS"
+    )
+    speculative_eou_min_speech_ms: int = Field(
+        default=500, ge=100, le=5000, validation_alias="SPECULATIVE_EOU_MIN_SPEECH_MS"
+    )
+    speculative_eou_threshold: float = Field(
+        default=0.75, ge=0.0, le=1.0, validation_alias="SPECULATIVE_EOU_THRESHOLD"
+    )
+    # Optional append-only JSONL sink for observability events (empty = memory/SSE only)
+    event_log_path: str = Field(default="", validation_alias="EVENT_LOG_PATH")
+    # Vision snapshot settle, width cap, standby age-gated refresh & button-session empty-porch cleanup
+    snapshot_max_width: int = Field(
+        default=1024, ge=0, le=4096, validation_alias="SNAPSHOT_MAX_WIDTH"
+    )
+    snapshot_settle_delay_seconds: float = Field(
+        default=0.45, ge=0.0, le=2.0, validation_alias="SNAPSHOT_SETTLE_DELAY_SECONDS"
+    )
+    snapshot_refresh_min_age_seconds: float = Field(
+        default=3.0, ge=0.0, le=60.0, validation_alias="SNAPSHOT_REFRESH_MIN_AGE_SECONDS"
+    )
+    empty_porch_grace_seconds: float = Field(
+        default=6.0, ge=0.5, le=30.0, validation_alias="EMPTY_PORCH_GRACE_SECONDS"
+    )
+    empty_porch_hard_close_seconds: float = Field(
+        default=20.0, ge=0.5, le=120.0, validation_alias="EMPTY_PORCH_HARD_CLOSE_SECONDS"
+    )
+    silence_tick_seconds: float = Field(
+        default=6.0, ge=0.0, le=60.0, validation_alias="SILENCE_TICK_SECONDS"
+    )
+    max_consecutive_silence_ticks: int = Field(
+        default=8, ge=0, le=60, validation_alias="MAX_CONSECUTIVE_SILENCE_TICKS"
+    )
+
+    # Home control & notification platform ("homeassistant", "standalone", or "webhook")
+    home_platform: Literal["homeassistant", "standalone", "webhook"] = Field(
+        default="homeassistant", validation_alias="HOME_PLATFORM"
+    )
+    webhook_url: str = Field(default="", validation_alias="WEBHOOK_URL")
+    webhook_token: SecretStr | None = Field(default=None, validation_alias="WEBHOOK_TOKEN")
+    webhook_timeout_seconds: float = Field(
+        default=2.0, gt=0.1, le=10.0, validation_alias="WEBHOOK_TIMEOUT_SECONDS"
+    )
+    event_api_token: SecretStr | None = Field(default=None, validation_alias="EVENT_API_TOKEN")
+
+    # Home Assistant persistent WebSocket & local-only announcements
+    ha_base_url: str = Field(default="http://192.0.2.30:8123", validation_alias="HA_BASE_URL")
+    ha_token: SecretStr | None = Field(default=None, validation_alias="HA_TOKEN")
+    ha_enabled_entity: str = Field(
+        default="input_boolean.front_door_doorbell_ai_enabled",
+        validation_alias="HA_ENABLED_ENTITY",
+    )
+    ha_door_sensor_entity: str = Field(
+        default="binary_sensor.front_door_contact",
+        validation_alias="HA_DOOR_SENSOR_ENTITY",
+    )
+    ha_zone_home_entity: str = Field(default="zone.home", validation_alias="HA_ZONE_HOME_ENTITY")
+    ha_sun_entity: str = Field(default="sun.sun", validation_alias="HA_SUN_ENTITY")
+    ha_weather_entity: str = Field(default="", validation_alias="HA_WEATHER_ENTITY")
+    ha_context_entity: str = Field(default="", validation_alias="HA_CONTEXT_ENTITY")
+    local_timezone: str = Field(default="", validation_alias="LOCAL_TIMEZONE")
+    ha_visitor_button_entity: str = Field(
+        default="binary_sensor.front_doorbell_visitor",
+        validation_alias="HA_VISITOR_BUTTON_ENTITY",
+    )
+    ha_camera_entity: str = Field(
+        default="camera.front_doorbell_mainstream",
+        validation_alias="HA_CAMERA_ENTITY",
+    )
+    ha_notifications_enabled: bool = Field(
+        default=True, validation_alias="HA_NOTIFICATIONS_ENABLED"
+    )
+    ha_mobile_notify_service: str = Field(
+        default="notify.mobile_app_primary_phone", validation_alias="HA_MOBILE_NOTIFY_SERVICE"
+    )
+    ha_signal_notify_service: str = Field(
+        default="notify.signal", validation_alias="HA_SIGNAL_NOTIFY_SERVICE"
+    )
+    ha_notify_timeout_seconds: float = Field(
+        default=1.5, gt=0.1, le=5.0, validation_alias="HA_NOTIFY_TIMEOUT_SECONDS"
+    )
+    ha_announce_timeout_seconds: float = Field(
+        default=20.0, gt=0.1, le=30.0, validation_alias="HA_ANNOUNCE_TIMEOUT_SECONDS"
+    )
+    ha_announce_service: str = Field(
+        default="tts.speak",
+        validation_alias="HA_ANNOUNCE_SERVICE",
+    )
+    ha_announce_media_player: str = Field(
+        default="media_player.entire_house",
+        validation_alias="HA_ANNOUNCE_MEDIA_PLAYER",
+    )
+    ha_announce_media_player_entity: str = Field(
+        default="input_text.house_voice_announce_player",
+        validation_alias="HA_ANNOUNCE_MEDIA_PLAYER_ENTITY",
+    )
+    ha_local_tts_providers: tuple[str, ...] = Field(
+        default=("tts.halo_piper_lessac", "tts.halo_qwen3_aiden"),
+        validation_alias="HA_LOCAL_TTS_PROVIDERS",
+    )
+
+    # Frigate MQTT & ONVIF physical doorbell triggers
+    frigate_mqtt_host: str = Field(default="192.0.2.40", validation_alias="FRIGATE_MQTT_HOST")
+    frigate_mqtt_port: int = Field(default=1883, validation_alias="FRIGATE_MQTT_PORT")
+    frigate_mqtt_username: str = Field(default="", validation_alias="FRIGATE_MQTT_USERNAME")
+    frigate_mqtt_password: SecretStr | None = Field(
+        default=None, validation_alias="FRIGATE_MQTT_PASSWORD"
+    )
+    frigate_mqtt_topic: str = Field(default="frigate/events", validation_alias="FRIGATE_MQTT_TOPIC")
+    frigate_camera_name: str = Field(
+        default="front_doorbell", validation_alias="FRIGATE_CAMERA_NAME"
+    )
+    frigate_min_person_area: int = Field(default=20000, validation_alias="FRIGATE_MIN_PERSON_AREA")
+    frigate_min_person_dwell_seconds: float = Field(
+        default=2.5, validation_alias="FRIGATE_MIN_PERSON_DWELL_SECONDS"
+    )
+    frigate_cooldown_seconds: float = Field(
+        default=30.0, validation_alias="FRIGATE_COOLDOWN_SECONDS"
+    )
+
+    onvif_enabled: bool = Field(default=False, validation_alias="ONVIF_ENABLED")
+    onvif_host: str = Field(default="192.0.2.50", validation_alias="ONVIF_HOST")
+    onvif_port: int = Field(default=8000, validation_alias="ONVIF_PORT")
+    onvif_username: str = Field(default="admin", validation_alias="ONVIF_USERNAME")
+    onvif_password: SecretStr | None = Field(default=None, validation_alias="ONVIF_PASSWORD")
+
+    # Session limits & optional greeting override (residence details live in gitignored prompts/local/)
+    max_session_seconds: float = Field(default=0.0, ge=0.0, validation_alias="MAX_SESSION_SECONDS")
+    post_notify_idle_timeout_seconds: float = Field(
+        default=25.0, ge=0.2, le=120.0, validation_alias="POST_NOTIFY_IDLE_TIMEOUT_SECONDS"
+    )
+    post_notify_checkin_seconds: float = Field(
+        default=8.0, ge=0.0, le=60.0, validation_alias="POST_NOTIFY_CHECKIN_SECONDS"
+    )
+    door_activity_cooldown_seconds: float = Field(
+        default=60.0, ge=0.0, le=600.0, validation_alias="DOOR_ACTIVITY_COOLDOWN_SECONDS"
+    )
+    door_open_shutdown_deadline_seconds: float = Field(
+        default=2.0, gt=0.2, le=2.0, validation_alias="DOOR_OPEN_SHUTDOWN_DEADLINE_SECONDS"
+    )
+    door_open_winddown_timeout_seconds: float = Field(
+        default=4.5, ge=0.0, le=10.0, validation_alias="DOOR_OPEN_WINDDOWN_TIMEOUT_SECONDS"
+    )
+    greeting_text: str = Field(default="", validation_alias="GREETING_TEXT")
+    live_vision_greeting: bool = Field(default=False, validation_alias="LIVE_VISION_GREETING")
+
+    @field_validator("home_platform", mode="before")
+    @classmethod
+    def _normalize_home_platform(cls, value: object) -> object:
+        if isinstance(value, str):
+            clean = value.strip().lower()
+            if clean == "home_assistant":
+                return "homeassistant"
+            return clean
+        return value
+
+    @model_validator(mode="after")
+    def _warn_speculative_eou_pause(self) -> Settings:
+        if self.speculative_eou_enabled and self.speculative_eou_pause_ms >= self.end_silence_ms:
+            LOGGER.warning(
+                "SPECULATIVE_EOU_PAUSE_MS (%d) >= END_SILENCE_MS (%d); early commit will never beat normal silence.",
+                self.speculative_eou_pause_ms,
+                self.end_silence_ms,
+            )
+        return self
+
+    def resolved_greeting_text(self) -> str:
+        return self.greeting_text.strip() or load_prompt_catalog(settings=self).greeting_default

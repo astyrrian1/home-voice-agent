@@ -1,0 +1,397 @@
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import logging
+import time
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+
+from .loom_engine import (
+    TTS_STREAM_CHUNK_BYTES,
+    LoomConversationEngine,
+    LoomSessionContext,
+    LoomTurnResult,
+    _encode_pcm_multipart,
+)
+from .loom_text import clean_stt_transcript, normalize_and_pad_stt_pcm16_16k, sanitize_tts_text
+from .metrics import AgentMetrics
+from .prompts import CONCIERGE_TOOLS, build_system_prompt, load_prompt_catalog
+from .rocm_lock import RocmLockfile
+from .settings import Settings
+
+LOGGER = logging.getLogger(__name__)
+
+RocmSessionContext = LoomSessionContext
+RocmTurnResult = LoomTurnResult
+
+
+def _normalize_messages_for_llamacpp(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Normalize OpenAI chat messages for llama-server's Jinja chat template."""
+    out: list[dict[str, Any]] = []
+    for msg in messages:
+        cloned = dict(msg)
+        if cloned.get("role") == "assistant" and cloned.get("content") is None:
+            cloned["content"] = ""
+        out.append(cloned)
+    return out
+
+
+class RocmConversationEngine(LoomConversationEngine):
+    """First-class PyTorch ROCm + llama.cpp ROCm inference engine with slot KV reuse & HIP-graphed streaming TTS."""
+
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        lock: RocmLockfile,
+        metrics: AgentMetrics | None = None,
+        http_transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.settings = settings
+        self.rocm_lock = lock
+        self.metrics = metrics
+        self._http_transport = http_transport
+        self._client: httpx.AsyncClient | None = None
+        self.stt_model_id = lock.slots["stt"].model_id
+        self.llm_model_id = lock.slots["llm_vision"].model_id
+        self.tts_model_id = lock.slots["tts"].model_id
+
+    @property
+    def _llm_base_url(self) -> str:
+        return self.settings.rocm_llm_url.rstrip("/")
+
+    @property
+    def _tts_model_name(self) -> str:
+        return self.tts_model_id
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(
+                transport=self._http_transport,
+                timeout=httpx.Timeout(self.settings.rocm_request_timeout_seconds),
+            )
+        return self._client
+
+    async def prefill_session_context(
+        self,
+        *,
+        ctx: LoomSessionContext,
+        snapshot_jpeg: bytes | None = None,
+    ) -> None:
+        """Warm llama-server's pinned KV slot with system prompt + tools + porch camera snapshot."""
+        catalog = load_prompt_catalog(settings=self.settings)
+        if not ctx.messages:
+            ctx.messages.append(
+                {"role": "system", "content": build_system_prompt(ctx, settings=self.settings)}
+            )
+
+        env_note = ctx.environment_context.strip()
+        env_prefix = (
+            f"<trusted_environment_context>{env_note}</trusted_environment_context>\n"
+            if env_note
+            else ""
+        )
+        if snapshot_jpeg:
+            b64_img = base64.b64encode(snapshot_jpeg).decode("ascii")
+            user_content: Any = [
+                {"type": "text", "text": f"{env_prefix}{catalog.vision_prefill_with_image}"},
+                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_img}"}},
+            ]
+        else:
+            user_content = f"{env_prefix}{catalog.vision_prefill_no_image}"
+
+        prefill_user_msg = {"role": "user", "content": user_content}
+        prefill_messages = _normalize_messages_for_llamacpp([*ctx.messages, prefill_user_msg])
+        client = self._get_client()
+
+        resp = await client.post(
+            f"{self.settings.rocm_llm_url.rstrip('/')}/v1/chat/completions",
+            json={
+                "model": self.llm_model_id,
+                "messages": prefill_messages,
+                "tools": CONCIERGE_TOOLS,
+                "temperature": 0.1,
+                "max_tokens": 72,
+                "max_completion_tokens": 72,
+                "stream": False,
+                "id_slot": self.settings.rocm_llm_slot_id,
+                "cache_prompt": True,
+                "chat_template_kwargs": {"enable_thinking": False},
+            },
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        msg_obj = (data.get("choices") or [{}])[0].get("message") or {}
+        note = str(msg_obj.get("content") or "").strip()
+        if snapshot_jpeg and note:
+            ctx.visual_summary = note[:240]
+        if note and not msg_obj.get("tool_calls"):
+            ctx.messages.append(prefill_user_msg)
+            ctx.messages.append({"role": "assistant", "content": note})
+
+    async def refresh_visual_summary(
+        self,
+        *,
+        ctx: LoomSessionContext,
+        snapshot_jpeg: bytes,
+    ) -> str:
+        """Describe a refreshed standby frame without disturbing the active conversation message prefix."""
+        if not snapshot_jpeg:
+            return ""
+        catalog = load_prompt_catalog(settings=self.settings)
+        b64_img = base64.b64encode(snapshot_jpeg).decode("ascii")
+        client = self._get_client()
+        req_payload: dict[str, Any] = {
+            "model": self.llm_model_id,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": catalog.vision_prefill_with_image},
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": f"data:image/jpeg;base64,{b64_img}"},
+                        },
+                    ],
+                }
+            ],
+            "temperature": 0.1,
+            "max_tokens": 60,
+            "max_completion_tokens": 60,
+            "stream": False,
+            "id_slot": self.settings.rocm_llm_aux_slot_id,
+            "cache_prompt": False,
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
+        resp = await client.post(
+            f"{self.settings.rocm_llm_url.rstrip('/')}/v1/chat/completions",
+            json=req_payload,
+        )
+        if resp.status_code == 400 and self.settings.rocm_llm_aux_slot_id > 0:
+            fallback_payload = dict(req_payload)
+            fallback_payload["id_slot"] = -1
+            resp = await client.post(
+                f"{self.settings.rocm_llm_url.rstrip('/')}/v1/chat/completions",
+                json=fallback_payload,
+            )
+        resp.raise_for_status()
+        data = resp.json()
+        msg_obj = (data.get("choices") or [{}])[0].get("message") or {}
+        note = str(msg_obj.get("content") or "").strip()[:240]
+        if note:
+            ctx.visual_summary = note
+            ctx.pending_camera_note = note
+        ctx.standby_snapshot_refreshed = True
+        return note
+
+    async def transcribe_pcm16_16k(self, pcm16_16k: bytes) -> tuple[str, float]:
+        if not pcm16_16k:
+            return "", 0.0
+        prepared_pcm = normalize_and_pad_stt_pcm16_16k(pcm16_16k)
+        body, content_type = _encode_pcm_multipart(self.stt_model_id, prepared_pcm)
+        t0 = time.perf_counter()
+        client = self._get_client()
+        resp = await client.post(
+            f"{self.settings.rocm_speech_url.rstrip('/')}/v1/audio/transcriptions",
+            content=body,
+            headers={"Content-Type": content_type},
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+        elapsed = time.perf_counter() - t0
+        if self.metrics is not None:
+            self.metrics.observe_stt_latency(elapsed)
+        return clean_stt_transcript(str(payload.get("text") or "")), elapsed
+
+    async def stream_tts_clause(
+        self,
+        text: str,
+        *,
+        generation_id: int,
+        is_cancelled: Callable[[], bool],
+        on_tts_pcm24k: Callable[[bytes, int], Any],
+        on_tts_clause_start: Callable[[str, int], None] | None = None,
+    ) -> bool:
+        cleaned = sanitize_tts_text(text)
+        if not cleaned or is_cancelled():
+            return False
+        if on_tts_clause_start is not None:
+            on_tts_clause_start(cleaned, generation_id)
+        payload: dict[str, Any] = {
+            "model": self.tts_model_id,
+            "input": cleaned,
+            "voice": self.settings.loom_tts_voice,
+            "response_format": "pcm",
+        }
+
+        client = self._get_client()
+        carry = bytearray()
+        async with client.stream(
+            "POST",
+            f"{self.settings.rocm_speech_url.rstrip('/')}/v1/audio/speech",
+            json=payload,
+        ) as resp:
+            resp.raise_for_status()
+            async for chunk in resp.aiter_bytes(TTS_STREAM_CHUNK_BYTES):
+                if is_cancelled():
+                    return False
+                if not chunk:
+                    continue
+                carry.extend(chunk)
+                even_len = len(carry) - (len(carry) % 2)
+                if even_len > 0:
+                    on_tts_pcm24k(bytes(carry[:even_len]), generation_id)
+                    del carry[:even_len]
+        return not is_cancelled()
+
+    async def _run_single_llm_stream(
+        self,
+        *,
+        ctx: LoomSessionContext,
+        llm_t0: float,
+        ttft_sec: float | None,
+        kv_attached_tokens: int | None,
+        generation_id: int,
+        is_cancelled: Callable[[], bool],
+        deliver_pcm: Callable[[bytes, int], None],
+        on_tts_clause_start: Callable[[str, int], None] | None,
+    ) -> tuple[str, str, dict[int, dict[str, str]], float | None, int | None, bool]:
+        from .loom_text import extract_ready_clause
+
+        full_parts: list[str] = []
+        clause_buf = ""
+        emitted_any_clause = False
+        tool_accum: dict[int, dict[str, str]] = {}
+        client = self._get_client()
+        adapted_messages = _normalize_messages_for_llamacpp(ctx.messages)
+
+        tts_queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+        async def _tts_consumer() -> bool:
+            while True:
+                item = await tts_queue.get()
+                if item is None:
+                    return True
+                ok = await self.stream_tts_clause(
+                    item,
+                    generation_id=generation_id,
+                    is_cancelled=is_cancelled,
+                    on_tts_pcm24k=deliver_pcm,
+                    on_tts_clause_start=on_tts_clause_start,
+                )
+                if not ok and is_cancelled():
+                    return False
+
+        tts_task: asyncio.Task[bool] = asyncio.create_task(_tts_consumer())
+        aborted = False
+        stream_completed = False
+        try:
+            async with client.stream(
+                "POST",
+                f"{self.settings.rocm_llm_url.rstrip('/')}/v1/chat/completions",
+                json={
+                    "model": self.llm_model_id,
+                    "messages": adapted_messages,
+                    "tools": CONCIERGE_TOOLS,
+                    "temperature": 0.3,
+                    "max_tokens": 140,
+                    "max_completion_tokens": 140,
+                    "stream": True,
+                    "id_slot": self.settings.rocm_llm_slot_id,
+                    "cache_prompt": True,
+                    "stream_options": {"include_usage": True},
+                    "chat_template_kwargs": {"enable_thinking": False},
+                },
+            ) as resp:
+                resp.raise_for_status()
+                async for raw_line in resp.aiter_lines():
+                    if is_cancelled():
+                        aborted = True
+                        break
+                    line = raw_line.strip()
+                    if not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].strip()
+                    if not data_str or data_str == "[DONE]":
+                        continue
+                    try:
+                        event = json.loads(data_str)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(event, dict):
+                        timings_obj = event.get("timings")
+                        if isinstance(timings_obj, dict) and isinstance(
+                            timings_obj.get("cache_n"), int
+                        ):
+                            kv_attached_tokens = int(timings_obj["cache_n"])
+                        usage_obj = event.get("usage")
+                        if isinstance(usage_obj, dict):
+                            ptd = usage_obj.get("prompt_tokens_details")
+                            if isinstance(ptd, dict) and isinstance(ptd.get("cached_tokens"), int):
+                                kv_attached_tokens = int(ptd["cached_tokens"])
+
+                    choices = event.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta") or {}
+                    if ttft_sec is None and (delta.get("content") or delta.get("tool_calls")):
+                        ttft_sec = time.perf_counter() - llm_t0
+                        if self.metrics is not None:
+                            self.metrics.observe_llm_ttft(ttft_sec)
+
+                    content_piece = delta.get("content")
+                    if isinstance(content_piece, str) and content_piece:
+                        full_parts.append(content_piece)
+                        clause_buf += content_piece
+                        while True:
+                            clause, clause_buf = extract_ready_clause(
+                                clause_buf,
+                                is_first_clause=not emitted_any_clause,
+                            )
+                            if clause is None:
+                                break
+                            emitted_any_clause = True
+                            tts_queue.put_nowait(clause)
+
+                    for tc in delta.get("tool_calls") or []:
+                        if not isinstance(tc, dict):
+                            continue
+                        idx = int(tc.get("index", 0))
+                        fn = tc.get("function") or {}
+                        slot = tool_accum.setdefault(idx, {"id": "", "name": "", "arguments": ""})
+                        if tc.get("id"):
+                            slot["id"] = str(tc["id"])
+                        if fn.get("name"):
+                            slot["name"] += str(fn["name"])
+                        if fn.get("arguments"):
+                            slot["arguments"] += str(fn["arguments"])
+            stream_completed = True
+        finally:
+            if aborted or not stream_completed or is_cancelled():
+                tts_task.cancel()
+                try:
+                    await tts_task
+                except asyncio.CancelledError:
+                    pass
+                except Exception as exc:
+                    if stream_completed:
+                        raise
+                    LOGGER.debug("Ignoring secondary ROCm TTS error during LLM unwind: %s", exc)
+            else:
+                tts_queue.put_nowait(None)
+                tts_ok = await tts_task
+                if not tts_ok and is_cancelled():
+                    aborted = True
+
+        return (
+            "".join(full_parts).strip(),
+            clause_buf,
+            tool_accum,
+            ttft_sec,
+            kv_attached_tokens,
+            aborted,
+        )

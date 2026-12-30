@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Python 3.12 + Native WebRTC APM (Debian Trixie)
+    runs-on: ubuntu-24.04
+    container:
+      image: python:3.12.11-slim-trixie
+    timeout-minutes: 10
+    steps:
+      - name: Install git and native WebRTC AudioProcessing 1.x build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates \
+            g++ \
+            git \
+            libwebrtc-audio-processing-dev \
+            nlohmann-json3-dev \
+            pkg-config
+          rm -rf /var/lib/apt/lists/*
+
+      - uses: actions/checkout@v4
+
+      - name: Build and smoke-test C++17 WebRTC APM worker
+        run: make build-native
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Sync locked dependencies
+        run: uv sync --locked --extra dev --python /usr/local/bin/python3
+
+      - name: Run lint, format, mypy, config-check, and test suite
+        run: make check
+
+      - name: Verify compiled C++ WebRTC APM worker against /readyz suite
+        env:
+          AEC_WORKER_COMMAND: "build/doorbell-webrtc-apm-worker --engine native_webrtc_apm --stream-delay-ms {stream_delay_ms}"
+        run: uv run --extra dev pytest -q tests/test_aec_and_readyz.py

@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "audited_host": "strix-halo-gfx1151",
+  "audited_at": "2026-12-27T16:00:00Z",
+  "runtime": {
+    "engine": "rocm",
+    "package": "pytorch-rocm+llamacpp-rocm",
+    "version": "2.15.0+rocm10.1.0 / 0.3.0-dev",
+    "speech_server": "python -m home_voice_agent.rocm_speech_server",
+    "llm_server_binary": "llama-server",
+    "kernel": "7.3.4+rex-amd64",
+    "rocm": "10.1.0-3 (gfx1151)"
+  },
+  "benchmarks_summary": {
+    "notes": "First-class ROCm reference backend running identical checkpoints (Granite-470M-TurboCTC PyTorch ROCm BF16, Gemma-4-E4B-it Q4_K_M + mmproj-F16 + AtomicChat Q8_0 speculative drafter draft_depth=3 on llama-server, and HIP-graphed 8-frame streaming Qwen3-TTS-12Hz-0.6B)."
+  },
+  "slots": {
+    "stt": {
+      "role": "recognition",
+      "runtime": "pytorch_rocm",
+      "endpoint_path": "/v1/audio/transcriptions",
+      "model_id": "ibm-granite/granite-speech-5.0-470m-turboctc",
+      "checkpoint_revision": "b8e0718e5b6d70b2e079add8a07c7689c95b89f1",
+      "device": "rocm",
+      "input_sample_rate_hz": 16000
+    },
+    "llm_vision": {
+      "role": "text_vision",
+      "runtime": "llamacpp_rocm",
+      "endpoint_path": "/v1/chat/completions",
+      "model_id": "google/gemma-4-E4B-it",
+      "alt_model_id": "gemma-4-E4B-it-Q4_K_M.gguf",
+      "checkpoint_revision": "bfc15c382204943c3a8fff0c750b94ae2364d7a3",
+      "drafter_revision": "d87ced306ffb9d82e032e60b34beef4a702e308b",
+      "draft_depth": 3,
+      "supports_vision": true,
+      "supports_slot_kv_cache": true,
+      "device": "rocm"
+    },
+    "tts": {
+      "role": "speech",
+      "runtime": "pytorch_rocm",
+      "endpoint_path": "/v1/audio/speech",
+      "model_id": "Qwen/Qwen3-TTS-12Hz-0.6B",
+      "alt_model_id": "Qwen/Qwen3-TTS-12Hz-1.7B",
+      "checkpoint_revision": "85e237c12c027371202489a0ec509ded67b5e4b5",
+      "default_voice": "aiden",
+      "output_sample_rate_hz": 24000,
+      "hip_graphs_required": true,
+      "streaming_chunk_frames": 8,
+      "device": "rocm"
+    }
+  }
+}

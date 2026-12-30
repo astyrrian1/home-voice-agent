@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+import asyncio
+import math
+import struct
+from collections.abc import AsyncIterator
+
+OUTPUT_SAMPLE_RATE = 24000
+CAPTURE_SAMPLE_RATE = 16000
+FRAME_DURATION_SECONDS = 0.020
+FRAME_BYTES_24K = int(OUTPUT_SAMPLE_RATE * FRAME_DURATION_SECONDS) * 2  # 960 bytes (20 ms)
+CAPTURE_CHUNK_BYTES_16K = int(CAPTURE_SAMPLE_RATE * 0.040) * 2  # 1280 bytes (40 ms)
+MIN_CAPTURE_FRAME_BYTES_16K = int(CAPTURE_SAMPLE_RATE * 0.010) * 2  # 320 bytes (10 ms)
+
+
+def comfort_wakeup_frame(*, frame_bytes: int = FRAME_BYTES_24K, peak: int = 36) -> bytes:
+    """Build an inaudible -59 dBFS zero-DC dither frame (>1 G.711 pcmu step) to wake speaker squelch."""
+    clamped = max(1, min(128, int(peak)))
+    samples = max(0, int(frame_bytes) // 2)
+    out = bytearray()
+    state = 0x5A17
+    for idx in range(samples):
+        state = (1103515245 * state + 12345) & 0x7FFF_FFFF
+        mag = ((state >> 16) % clamped) + 1
+        val = mag if (idx % 2 == 0) else -mag
+        out.extend(struct.pack("<h", val))
+    return bytes(out)
+
+
+def pcm16_rms(pcm: bytes) -> float:
+    """Compute RMS amplitude of 16-bit signed little-endian mono PCM."""
+    even = len(pcm) - (len(pcm) % 2)
+    if even <= 0:
+        return 0.0
+    count = even // 2
+    total = sum(s * s for (s,) in struct.iter_unpack("<h", pcm[:even]))
+    return math.sqrt(total / count)
+
+
+def normalize_go2rtc_audio_rtsp_url(rtsp_url: str) -> str:
+    """Request audio-only SDP (?audio) from go2rtc when no RTSP track filter is specified."""
+    trimmed = rtsp_url.strip()
+    if trimmed.lower().startswith(("rtsp://", "rtsps://")) and "?" not in trimmed:
+        return f"{trimmed}?audio"
+    return trimmed
+
+
+def apply_soft_limiter_pcm16(pcm: bytes, *, ceiling_ratio: float = 0.85) -> bytes:
+    """Scale hot frames smoothly below G.711 pcmu / speaker amp saturation (+/-27850)."""
+    even = len(pcm) - (len(pcm) % 2)
+    if even <= 0:
+        return b""
+    samples = [s for (s,) in struct.iter_unpack("<h", pcm[:even])]
+    peak = max((abs(s) for s in samples), default=0)
+    ceiling = round(32767 * ceiling_ratio)
+    if peak <= ceiling or peak <= 0:
+        return pcm[:even]
+    scale = ceiling / peak
+    return b"".join(struct.pack("<h", round(s * scale)) for s in samples)
+
+
+async def iter_exact_pcm_chunks(
+    reader: asyncio.StreamReader,
+    chunk_bytes: int = CAPTURE_CHUNK_BYTES_16K,
+) -> AsyncIterator[bytes]:
+    """Read strictly sample-aligned fixed PCM16 chunks from an async byte reader."""
+    aligned = max(2, int(chunk_bytes) - (int(chunk_bytes) % 2))
+    while True:
+        try:
+            chunk = await reader.readexactly(aligned)
+        except asyncio.IncompleteReadError as exc:
+            even_len = len(exc.partial) - (len(exc.partial) % 2)
+            if even_len >= MIN_CAPTURE_FRAME_BYTES_16K:
+                yield exc.partial[:even_len]
+            break
+        if not chunk:
+            break
+        yield chunk

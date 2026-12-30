@@ -1,0 +1,31 @@
+[Unit]
+Description=Halo ROCm Multimodal Concierge LLM Server (llama-server Gemma-4-E4B-it + mmproj-F16 + AtomicChat Q8_0 Speculative Drafter)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=ROCM_LLM_HOST=127.0.0.1
+Environment=ROCM_LLM_PORT=13331
+Environment=MIOPEN_FIND_MODE=FAST
+EnvironmentFile=-%h/.config/home-voice-agent/rocm-llm.env
+ExecStart=/usr/local/bin/llama-server \
+  -m ${ROCM_GEMMA_MODEL_PATH} \
+  --mmproj ${ROCM_GEMMA_MMPROJ_PATH} \
+  -md ${ROCM_GEMMA_DRAFTER_PATH} \
+  --spec-draft-n-max 3 \
+  --host ${ROCM_LLM_HOST} \
+  --port ${ROCM_LLM_PORT} \
+  --ctx-size 16384 \
+  --parallel 2 \
+  --jinja \
+  --metrics \
+  --batch-size 8192 \
+  --ubatch-size 8192
+Restart=on-failure
+RestartSec=10
+MemoryMax=18G
+CPUQuota=600%
+
+[Install]
+WantedBy=default.target

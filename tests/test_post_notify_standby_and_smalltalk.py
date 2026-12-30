@@ -1,0 +1,874 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import struct
+import sys
+from pathlib import Path
+
+import httpx
+from pydantic import SecretStr
+
+from home_voice_agent.aec import WebRtcApmClient
+from home_voice_agent.go2rtc_bridge import Go2RtcBridge
+from home_voice_agent.ha_ws import HomeAssistantBridge
+from home_voice_agent.loom_engine import LoomConversationEngine, LoomSessionContext
+from home_voice_agent.loom_lock import load_loom_lock
+from home_voice_agent.loom_text import normalize_and_pad_stt_pcm16_16k
+from home_voice_agent.orchestrator import DoorbellOrchestrator
+from home_voice_agent.prompts import build_system_prompt, load_prompt_catalog
+from home_voice_agent.settings import Settings
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+LOCK_PATH = REPO_ROOT / "locks" / "loom-models.json"
+DEV_WORKER = REPO_ROOT / "scripts" / "dev_aec_worker.py"
+
+
+def test_low_amplitude_room_bleed_is_not_boosted_while_far_field_speech_is_boosted() -> None:
+    # Faint indoor room bleed (peak 500) must NOT be amplified 3.5x into loud speech
+    faint_bleed = struct.pack("<800h", *([500, -500] * 400))
+    padded_bleed = normalize_and_pad_stt_pcm16_16k(faint_bleed)
+    bleed_mid = [s for (s,) in struct.iter_unpack("<h", padded_bleed[5120:-5120])]
+    assert max(abs(s) for s in bleed_mid) == 500
+
+    # Quiet real porch speech (peak 1800) IS still boosted toward -7 dBFS
+    quiet_speech = struct.pack("<800h", *([1800, -1800] * 400))
+    padded_speech = normalize_and_pad_stt_pcm16_16k(quiet_speech)
+    speech_mid = [s for (s,) in struct.iter_unpack("<h", padded_speech[5120:-5120])]
+    assert max(abs(s) for s in speech_mid) > 4500
+
+
+def test_vision_and_system_prompts_enable_post_notify_smalltalk_and_frame_observations() -> None:
+    catalog = load_prompt_catalog()
+    vision_lower = catalog.vision_prefill_with_image.lower()
+    assert "clothing" in vision_lower or "attire" in vision_lower
+    assert "weather" in vision_lower or "lighting" in vision_lower
+    # Keep de-biasing invariant intact
+    assert "package" not in vision_lower
+    assert "uniform" not in vision_lower
+
+    rendered_sys = build_system_prompt(LoomSessionContext(session_id="post-notify-sys"))
+    sys_lower = rendered_sys.lower()
+    assert "house manager" in sys_lower
+    assert "automated" not in sys_lower
+    assert "small talk" in sys_lower
+    assert "camera view" in sys_lower or "camera frame" in sys_lower
+    assert "no filler, small talk" not in sys_lower
+
+    # Verify role="tool" continuation payload injects post_notify_smalltalk mode cue
+    async def _check_tool_cue() -> None:
+        captured_tool_msgs: list[dict[str, object]] = []
+
+        def _handler(req: httpx.Request) -> httpx.Response:
+            if req.url.path == "/v1/audio/speech":
+                return httpx.Response(200, content=b"\x04\x00" * 960)
+            if req.url.path == "/v1/chat/completions":
+                body = json.loads(req.content.decode("utf-8"))
+                last_msg = body["messages"][-1]
+                if last_msg["role"] == "tool":
+                    captured_tool_msgs.append(json.loads(last_msg["content"]))
+                    sse = (
+                        b'data: {"choices":[{"delta":{"content":"I have let them know, nice blue jacket by the way!"}}]}\n\n'
+                        b"data: [DONE]\n\n"
+                    )
+                    return httpx.Response(
+                        200, headers={"content-type": "text/event-stream"}, content=sse
+                    )
+                sse = (
+                    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"notify_occupants","arguments":'
+                    + json.dumps(
+                        json.dumps(
+                            {
+                                "purpose": "Visiting friend",
+                                "announcement": "A friend is waiting at the front door.",
+                            }
+                        )
+                    )
+                    + "}}]}}]}\n\n"
+                    "data: [DONE]\n\n"
+                ).encode("utf-8")
+                return httpx.Response(
+                    200, headers={"content-type": "text/event-stream"}, content=sse
+                )
+            return httpx.Response(200, json={})
+
+        cfg = Settings(loom_lock_path=LOCK_PATH)
+        engine = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(_handler),
+        )
+        ctx = LoomSessionContext(session_id="smalltalk-1")
+        try:
+            r1 = await engine.run_visitor_turn(
+                ctx=ctx,
+                pcm16_16k=b"",
+                generation_id=1,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+                override_visitor_text="Hi, stopping by to visit.",
+            )
+            assert r1.notification is not None
+            assert captured_tool_msgs[0]["mode"] == "post_notify_smalltalk"
+
+            # Second duplicate notify_occupants attempt gets already_notified_earlier status
+            await engine.run_visitor_turn(
+                ctx=ctx,
+                pcm16_16k=b"",
+                generation_id=2,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+                override_visitor_text="Still waiting out here.",
+            )
+            assert captured_tool_msgs[1]["status"] == "already_notified_earlier"
+        finally:
+            await engine.aclose()
+
+    asyncio.run(_check_tool_cue())
+
+
+def test_post_notify_idle_timeout_keeps_session_open_for_owner_actions_then_auto_closes() -> None:
+    async def _run() -> None:
+        def _handler(req: httpx.Request) -> httpx.Response:
+            if req.url.path == "/api/frame.jpeg":
+                return httpx.Response(200, content=b"\xff\xd8\xff\xe0porch")
+            if req.url.path == "/api/streams":
+                return httpx.Response(200, json={})
+            if req.url.path == "/v1/audio/speech":
+                return httpx.Response(200, content=b"\x05\x00" * 960)
+            if req.url.path == "/v1/chat/completions":
+                body = json.loads(req.content.decode("utf-8"))
+                if not body.get("stream"):
+                    return httpx.Response(
+                        200,
+                        json={
+                            "choices": [
+                                {
+                                    "message": {
+                                        "content": "SCENE: Person in red hoodie on sunny porch."
+                                    }
+                                }
+                            ]
+                        },
+                    )
+                last_msg = body["messages"][-1]
+                if last_msg["role"] == "user" and (
+                    "front door just opened" in str(last_msg.get("content")).lower()
+                ):
+                    sse = (
+                        b'data: {"choices":[{"delta":{"content":"Looks like they are stepping out for that brisket, take care!"}}]}\n\n'
+                        b"data: [DONE]\n\n"
+                    )
+                    return httpx.Response(
+                        200, headers={"content-type": "text/event-stream"}, content=sse
+                    )
+                if last_msg["role"] == "user" and (
+                    "time limit reached" in str(last_msg.get("content")).lower()
+                    or "session ending" in str(last_msg.get("content")).lower()
+                ):
+                    sse = (
+                        b'data: {"choices":[{"delta":{"content":"Thanks for stopping by, have a good night!"}}]}\n\n'
+                        b"data: [DONE]\n\n"
+                    )
+                    return httpx.Response(
+                        200, headers={"content-type": "text/event-stream"}, content=sse
+                    )
+                if last_msg["role"] == "tool":
+                    sse = (
+                        b'data: {"choices":[{"delta":{"content":"I let them know right away."}}]}\n\n'
+                        b"data: [DONE]\n\n"
+                    )
+                    return httpx.Response(
+                        200, headers={"content-type": "text/event-stream"}, content=sse
+                    )
+                sse = (
+                    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"cn","function":{"name":"notify_occupants","arguments":'
+                    + json.dumps(
+                        json.dumps(
+                            {
+                                "purpose": "Neighbor stopping by",
+                                "announcement": "A neighbor is at the front door.",
+                            }
+                        )
+                    )
+                    + "}}]}}]}\n\n"
+                    "data: [DONE]\n\n"
+                ).encode("utf-8")
+                return httpx.Response(
+                    200, headers={"content-type": "text/event-stream"}, content=sse
+                )
+            return httpx.Response(200, json=[])
+
+        transport = httpx.MockTransport(_handler)
+        cfg = Settings(
+            passive_mode=False,
+            loom_lock_path=LOCK_PATH,
+            ha_token=SecretStr("local-token"),
+            aec_stream_delay_ms=0,
+            max_session_seconds=30.0,
+            post_notify_idle_timeout_seconds=0.35,
+            aec_worker_command=f"{sys.executable} {DEV_WORKER} --engine native_webrtc_apm --stream-delay-ms {{stream_delay_ms}}",
+        )
+        ha = HomeAssistantBridge(settings=cfg, http_transport=transport)
+        ha.apply_state_snapshot([{"entity_id": cfg.ha_enabled_entity, "state": "on"}])
+
+        class _FakeRtcPeer:
+            def __init__(self, **_kw: object) -> None:
+                self.has_inbound_audio = False
+                self._healthy = False
+
+            @property
+            def is_healthy(self) -> bool:
+                return self._healthy
+
+            async def start(self, _client: httpx.AsyncClient) -> None:
+                self._healthy = True
+
+            async def iter_inbound_pcm16_16k(self):
+                if False:
+                    yield b""
+
+            async def aclose(self) -> None:
+                self._healthy = False
+
+        go2rtc = Go2RtcBridge(
+            go2rtc_base_url=cfg.go2rtc_base_url,
+            rtsp_url=cfg.go2rtc_rtsp_url,
+            talk_stream=cfg.go2rtc_talk_stream,
+            passive_mode=False,
+            http_transport=transport,
+            webrtc_session_factory=_FakeRtcPeer,
+        )
+        loom = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=transport,
+        )
+        stop_mic = False
+
+        async def _continuous_silent_mic():
+            sil = b"\x00\x00" * 640
+            while not stop_mic:
+                yield sil
+                await asyncio.sleep(0.03)
+
+        orch = DoorbellOrchestrator(
+            settings=cfg,
+            ha=ha,
+            loom=loom,
+            go2rtc=go2rtc,
+            aec_factory=lambda: WebRtcApmClient(
+                command=cfg.aec_worker_command,
+                stream_delay_ms=0,
+                require_native_engine=True,
+            ),
+            mic_stream_factory=_continuous_silent_mic,
+        )
+        orch._cached_greeting_pcm24k = b"\x01\x00" * 480
+        try:
+            assert await orch.handle_button_press(event_id="ring-standby-1") is True
+            sid = orch.active_session_id
+            assert sid is not None
+            orch.mark_greeting_playback_finished_for_test()
+
+            # Trigger notify_occupants turn directly
+            assert orch._active is not None
+            gen2 = orch._active.barge_in.begin_assistant_turn(echo_active=False)
+            await orch._execute_turn(
+                orch._active, b"", gen2, override_text="Hi, neighbor visiting."
+            )
+            assert orch.debug_snapshot()["notified_occupants"] is True
+            assert orch.active_session_id == sid
+
+            # Owner phone action at +0.18s resets the 0.35s post-notify standby clock!
+            await asyncio.sleep(0.18)
+            assert orch.active_session_id == sid
+            await orch.handle_owner_action(sid, "DOORBELL_AI_WAIT", "")
+            await asyncio.sleep(0.18)
+            assert orch.active_session_id == sid  # Still alive thanks to owner action activity!
+
+            # Once quiet for >=0.35s after owner action finishes, standby auto-closes cleanly
+            for _ in range(25):
+                if orch.active_session_id is None:
+                    break
+                await asyncio.sleep(0.04)
+            assert orch.active_session_id is None
+        finally:
+            stop_mic = True
+            await orch.stop_active_session(reason="cleanup")
+            await go2rtc.aclose()
+            await loom.aclose()
+            await ha.aclose()
+
+    asyncio.run(_run())
+
+
+def test_post_notify_proactive_smalltalk_checkin_fires_once_then_auto_closes() -> None:
+    async def _run() -> None:
+        stt_calls = 0
+        checkin_llm_calls = 0
+        notify_calls = 0
+
+        def _handler(req: httpx.Request) -> httpx.Response:
+            nonlocal stt_calls, checkin_llm_calls, notify_calls
+            if req.url.path == "/api/frame.jpeg":
+                return httpx.Response(200, content=b"\xff\xd8\xff\xe0porch")
+            if req.url.path == "/v1/audio/transcriptions":
+                stt_calls += 1
+                return httpx.Response(200, json={"text": ""})
+            if req.url.path == "/v1/audio/speech":
+                return httpx.Response(200, content=b"\x05\x00" * 960)
+            if req.url.path == "/v1/chat/completions":
+                body = json.loads(req.content.decode("utf-8"))
+                if not body.get("stream"):
+                    return httpx.Response(
+                        200,
+                        json={
+                            "choices": [
+                                {"message": {"content": "SCENE: Person in blue jacket indoors."}}
+                            ]
+                        },
+                    )
+                last_msg = body["messages"][-1]
+                if last_msg["role"] == "user" and "waiting quietly" in str(last_msg.get("content")):
+                    checkin_llm_calls += 1
+                    sse = (
+                        b'data: {"choices":[{"delta":{"content":"Chilly 33 degrees out tonight; staying warm?"}}]}\n\n'
+                        b"data: [DONE]\n\n"
+                    )
+                    return httpx.Response(
+                        200, headers={"content-type": "text/event-stream"}, content=sse
+                    )
+                if last_msg["role"] == "tool":
+                    sse = (
+                        b'data: {"choices":[{"delta":{"content":"I let them know."}}]}\n\n'
+                        b"data: [DONE]\n\n"
+                    )
+                    return httpx.Response(
+                        200, headers={"content-type": "text/event-stream"}, content=sse
+                    )
+                notify_calls += 1
+                sse = (
+                    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"cn","function":{"name":"notify_occupants","arguments":'
+                    + json.dumps(
+                        json.dumps(
+                            {
+                                "purpose": "Neighbor stopping by",
+                                "announcement": "A neighbor is at the front door.",
+                            }
+                        )
+                    )
+                    + "}}]}}]}\n\n"
+                    "data: [DONE]\n\n"
+                ).encode("utf-8")
+                return httpx.Response(
+                    200, headers={"content-type": "text/event-stream"}, content=sse
+                )
+            return httpx.Response(200, json=[])
+
+        transport = httpx.MockTransport(_handler)
+        cfg = Settings(
+            passive_mode=False,
+            loom_lock_path=LOCK_PATH,
+            ha_token=SecretStr("local-token"),
+            aec_stream_delay_ms=0,
+            max_session_seconds=30.0,
+            post_notify_checkin_seconds=0.12,
+            post_notify_idle_timeout_seconds=0.45,
+            aec_worker_command=f"{sys.executable} {DEV_WORKER} --engine native_webrtc_apm --stream-delay-ms {{stream_delay_ms}}",
+        )
+        ha = HomeAssistantBridge(settings=cfg, http_transport=transport)
+        ha.apply_state_snapshot([{"entity_id": cfg.ha_enabled_entity, "state": "on"}])
+
+        class _FakeRtcPeer:
+            def __init__(self, **_kw: object) -> None:
+                self.has_inbound_audio = False
+                self._healthy = False
+
+            @property
+            def is_healthy(self) -> bool:
+                return self._healthy
+
+            async def start(self, _client: httpx.AsyncClient) -> None:
+                self._healthy = True
+
+            async def iter_inbound_pcm16_16k(self):
+                if False:
+                    yield b""
+
+            async def aclose(self) -> None:
+                self._healthy = False
+
+        go2rtc = Go2RtcBridge(
+            go2rtc_base_url=cfg.go2rtc_base_url,
+            rtsp_url=cfg.go2rtc_rtsp_url,
+            talk_stream=cfg.go2rtc_talk_stream,
+            passive_mode=False,
+            http_transport=transport,
+            webrtc_session_factory=_FakeRtcPeer,
+        )
+        loom = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=transport,
+        )
+        stop_mic = False
+
+        async def _continuous_silent_mic():
+            sil = b"\x00\x00" * 640
+            while not stop_mic:
+                yield sil
+                await asyncio.sleep(0.03)
+
+        orch = DoorbellOrchestrator(
+            settings=cfg,
+            ha=ha,
+            loom=loom,
+            go2rtc=go2rtc,
+            aec_factory=lambda: WebRtcApmClient(
+                command=cfg.aec_worker_command,
+                stream_delay_ms=0,
+                require_native_engine=True,
+            ),
+            mic_stream_factory=_continuous_silent_mic,
+        )
+        orch._cached_greeting_pcm24k = b"\x01\x00" * 480
+        try:
+            assert await orch.handle_button_press(event_id="ring-checkin-1") is True
+            orch.mark_greeting_playback_finished_for_test()
+            assert orch._active is not None
+            gen2 = orch._active.barge_in.begin_assistant_turn(echo_active=False)
+            await orch._execute_turn(
+                orch._active, b"", gen2, override_text="Hi, stopping by to visit."
+            )
+            assert notify_calls == 1
+
+            # Wait for proactive check-in to fire once during quiet standby
+            for _ in range(25):
+                if checkin_llm_calls >= 1:
+                    break
+                await asyncio.sleep(0.03)
+            assert checkin_llm_calls == 1
+            assert stt_calls == 0
+            assert notify_calls == 1
+
+            # Wait for idle auto-close and verify check-in does NOT fire a second time
+            for _ in range(35):
+                if orch.active_session_id is None:
+                    break
+                await asyncio.sleep(0.04)
+            assert orch.active_session_id is None
+            assert checkin_llm_calls == 1
+        finally:
+            stop_mic = True
+            await orch.stop_active_session(reason="cleanup")
+            await go2rtc.aclose()
+            await loom.aclose()
+            await ha.aclose()
+
+    asyncio.run(_run())
+
+
+def test_post_notify_idle_speaks_time_of_day_goodbye_while_door_open_skips_it() -> None:
+    async def _run() -> None:
+        spoken_inputs: list[str] = []
+
+        def _handler(req: httpx.Request) -> httpx.Response:
+            if req.url.path == "/api/frame.jpeg":
+                return httpx.Response(200, content=b"\xff\xd8\xff\xe0porch")
+            if req.url.path == "/v1/audio/speech":
+                body = json.loads(req.content.decode("utf-8"))
+                spoken_inputs.append(str(body.get("input") or ""))
+                return httpx.Response(200, content=b"\x05\x00" * 480)
+            if req.url.path == "/v1/chat/completions":
+                body = json.loads(req.content.decode("utf-8"))
+                if not body.get("stream"):
+                    return httpx.Response(
+                        200, json={"choices": [{"message": {"content": "SCENE: Night porch."}}]}
+                    )
+                last_msg = body["messages"][-1]
+                if last_msg["role"] == "user" and (
+                    "front door just opened" in str(last_msg.get("content")).lower()
+                ):
+                    sse = (
+                        b'data: {"choices":[{"delta":{"content":"Looks like they are stepping out for that brisket, take care!"}}]}\n\n'
+                        b"data: [DONE]\n\n"
+                    )
+                    return httpx.Response(
+                        200, headers={"content-type": "text/event-stream"}, content=sse
+                    )
+                if last_msg["role"] == "user" and (
+                    "time limit reached" in str(last_msg.get("content")).lower()
+                    or "session ending" in str(last_msg.get("content")).lower()
+                ):
+                    sse = (
+                        b'data: {"choices":[{"delta":{"content":"Thanks for stopping by, have a good night!"}}]}\n\n'
+                        b"data: [DONE]\n\n"
+                    )
+                    return httpx.Response(
+                        200, headers={"content-type": "text/event-stream"}, content=sse
+                    )
+                if last_msg["role"] == "tool":
+                    sse = (
+                        b'data: {"choices":[{"delta":{"content":"I let them know."}}]}\n\n'
+                        b"data: [DONE]\n\n"
+                    )
+                    return httpx.Response(
+                        200, headers={"content-type": "text/event-stream"}, content=sse
+                    )
+                sse = (
+                    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"cn","function":{"name":"notify_occupants","arguments":'
+                    + json.dumps(
+                        json.dumps({"purpose": "Visit", "announcement": "Visitor at door."})
+                    )
+                    + "}}]}}]}\n\n"
+                    "data: [DONE]\n\n"
+                ).encode()
+                return httpx.Response(
+                    200, headers={"content-type": "text/event-stream"}, content=sse
+                )
+            return httpx.Response(200, json=[])
+
+        transport = httpx.MockTransport(_handler)
+        cfg = Settings(
+            passive_mode=False,
+            loom_lock_path=LOCK_PATH,
+            ha_token=SecretStr("local-token"),
+            aec_stream_delay_ms=0,
+            max_session_seconds=30.0,
+            post_notify_checkin_seconds=0.0,
+            post_notify_idle_timeout_seconds=0.22,
+            greeting_text="Welcome.",
+            aec_worker_command=f"{sys.executable} {DEV_WORKER} --engine native_webrtc_apm --stream-delay-ms {{stream_delay_ms}}",
+        )
+        ha = HomeAssistantBridge(settings=cfg, http_transport=transport)
+        ha.apply_state_snapshot(
+            [
+                {"entity_id": cfg.ha_enabled_entity, "state": "on"},
+                {"entity_id": cfg.ha_sun_entity, "state": "below_horizon"},
+            ]
+        )
+        # Force night label via deterministic context
+        ha.build_environment_context_note = lambda **_kw: (  # type: ignore[method-assign]
+            "Local time: Saturday, Dec 26, 10:55 PM (night, sun below horizon)."
+        )
+
+        class _FakeRtcPeer:
+            def __init__(self, **_kw: object) -> None:
+                self.has_inbound_audio = False
+                self._healthy = False
+
+            @property
+            def is_healthy(self) -> bool:
+                return self._healthy
+
+            async def start(self, _client: httpx.AsyncClient) -> None:
+                self._healthy = True
+
+            async def iter_inbound_pcm16_16k(self):
+                if False:
+                    yield b""
+
+            async def aclose(self) -> None:
+                self._healthy = False
+
+        go2rtc = Go2RtcBridge(
+            go2rtc_base_url=cfg.go2rtc_base_url,
+            rtsp_url=cfg.go2rtc_rtsp_url,
+            talk_stream=cfg.go2rtc_talk_stream,
+            passive_mode=False,
+            http_transport=transport,
+            webrtc_session_factory=_FakeRtcPeer,
+        )
+        loom = LoomConversationEngine(
+            settings=cfg, lock=load_loom_lock(LOCK_PATH), http_transport=transport
+        )
+        stop_mic = False
+
+        async def _silent_mic():
+            sil = b"\x00\x00" * 640
+            while not stop_mic:
+                yield sil
+                await asyncio.sleep(0.03)
+
+        orch = DoorbellOrchestrator(
+            settings=cfg,
+            ha=ha,
+            loom=loom,
+            go2rtc=go2rtc,
+            aec_factory=lambda: WebRtcApmClient(
+                command=cfg.aec_worker_command,
+                stream_delay_ms=0,
+                require_native_engine=True,
+            ),
+            mic_stream_factory=_silent_mic,
+        )
+        orch._cached_greeting_pcm24k = b"\x01\x00" * 480
+        try:
+            assert await orch.handle_button_press(event_id="ring-gb-1") is True
+            orch.mark_greeting_playback_finished_for_test()
+            assert orch._active is not None
+            gen2 = orch._active.barge_in.begin_assistant_turn(echo_active=False)
+            await orch._execute_turn(orch._active, b"", gen2, override_text="Stopping by.")
+            for _ in range(35):
+                if orch.active_session_id is None:
+                    break
+                await asyncio.sleep(0.04)
+            assert orch.active_session_id is None
+            assert any("good night" in s.lower() for s in spoken_inputs)
+
+            # Door open before any conversation stops immediately WITHOUT speaking a goodbye
+            spoken_inputs.clear()
+            assert await orch.handle_button_press(event_id="ring-gb-2") is True
+            ha.door_open = True
+            await orch.handle_door_opened()
+            assert orch.active_session_id is None
+            assert spoken_inputs == []
+
+            # Door open AFTER a visitor conversation winds down gracefully with a contextual goodbye
+            ha.door_open = False
+            ha.door_cooldown_until_monotonic = 0.0
+            spoken_inputs.clear()
+            assert await orch.handle_button_press(event_id="ring-gb-3") is True
+            orch.mark_greeting_playback_finished_for_test()
+            assert orch._active is not None
+            gen3 = orch._active.barge_in.begin_assistant_turn(echo_active=False)
+            await orch._execute_turn(orch._active, b"", gen3, override_text="Dropping off brisket.")
+            spoken_inputs.clear()
+            ha.door_open = True
+            await orch.handle_door_opened()
+            assert orch.active_session_id is None
+            assert any("brisket" in s.lower() for s in spoken_inputs)
+        finally:
+            stop_mic = True
+            await orch.stop_active_session(reason="cleanup")
+            await go2rtc.aclose()
+            await loom.aclose()
+            await ha.aclose()
+
+    asyncio.run(_run())
+
+
+def test_standby_checkin_suppressed_after_owner_takeover_or_hostile_alert() -> None:
+    async def _run() -> None:
+        checkin_calls = 0
+
+        def _handler(req: httpx.Request) -> httpx.Response:
+            nonlocal checkin_calls
+            if req.url.path == "/api/frame.jpeg":
+                return httpx.Response(200, content=b"\xff\xd8\xff\xe0porch")
+            if req.url.path == "/v1/audio/speech":
+                return httpx.Response(200, content=b"\x05\x00" * 480)
+            if req.url.path == "/v1/chat/completions":
+                body = json.loads(req.content.decode("utf-8"))
+                if not body.get("stream"):
+                    return httpx.Response(
+                        200, json={"choices": [{"message": {"content": "SCENE: Porch."}}]}
+                    )
+                last_msg = body["messages"][-1]
+                if last_msg["role"] == "user" and "waiting quietly" in str(last_msg.get("content")):
+                    checkin_calls += 1
+                    sse = (
+                        b'data: {"choices":[{"delta":{"content":"Clear night out there."}}]}\n\n'
+                        b"data: [DONE]\n\n"
+                    )
+                    return httpx.Response(
+                        200, headers={"content-type": "text/event-stream"}, content=sse
+                    )
+                if last_msg["role"] == "tool":
+                    sse = (
+                        b'data: {"choices":[{"delta":{"content":"I alerted the household."}}]}\n\n'
+                        b"data: [DONE]\n\n"
+                    )
+                    return httpx.Response(
+                        200, headers={"content-type": "text/event-stream"}, content=sse
+                    )
+                sse = (
+                    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"ct","function":{"name":"notify_occupants","arguments":'
+                    + json.dumps(
+                        json.dumps(
+                            {
+                                "purpose": "Visitor made a threat",
+                                "announcement": "Urgent threat reported at the front door.",
+                                "urgent": True,
+                            }
+                        )
+                    )
+                    + "}}]}}]}\n\n"
+                    "data: [DONE]\n\n"
+                ).encode()
+                return httpx.Response(
+                    200, headers={"content-type": "text/event-stream"}, content=sse
+                )
+            return httpx.Response(200, json=[])
+
+        transport = httpx.MockTransport(_handler)
+        cfg = Settings(
+            passive_mode=False,
+            loom_lock_path=LOCK_PATH,
+            ha_token=SecretStr("local-token"),
+            aec_stream_delay_ms=0,
+            max_session_seconds=30.0,
+            post_notify_checkin_seconds=0.10,
+            post_notify_idle_timeout_seconds=0.35,
+            aec_worker_command=f"{sys.executable} {DEV_WORKER} --engine native_webrtc_apm --stream-delay-ms {{stream_delay_ms}}",
+        )
+        ha = HomeAssistantBridge(settings=cfg, http_transport=transport)
+        ha.apply_state_snapshot([{"entity_id": cfg.ha_enabled_entity, "state": "on"}])
+
+        class _FakeRtcPeer:
+            def __init__(self, **_kw: object) -> None:
+                self.has_inbound_audio = False
+                self._healthy = False
+
+            @property
+            def is_healthy(self) -> bool:
+                return self._healthy
+
+            async def start(self, _client: httpx.AsyncClient) -> None:
+                self._healthy = True
+
+            async def iter_inbound_pcm16_16k(self):
+                if False:
+                    yield b""
+
+            async def aclose(self) -> None:
+                self._healthy = False
+
+        go2rtc = Go2RtcBridge(
+            go2rtc_base_url=cfg.go2rtc_base_url,
+            rtsp_url=cfg.go2rtc_rtsp_url,
+            talk_stream=cfg.go2rtc_talk_stream,
+            passive_mode=False,
+            http_transport=transport,
+            webrtc_session_factory=_FakeRtcPeer,
+        )
+        loom = LoomConversationEngine(
+            settings=cfg, lock=load_loom_lock(LOCK_PATH), http_transport=transport
+        )
+        stop_mic = False
+
+        async def _silent_mic():
+            sil = b"\x00\x00" * 640
+            while not stop_mic:
+                yield sil
+                await asyncio.sleep(0.03)
+
+        orch = DoorbellOrchestrator(
+            settings=cfg,
+            ha=ha,
+            loom=loom,
+            go2rtc=go2rtc,
+            aec_factory=lambda: WebRtcApmClient(
+                command=cfg.aec_worker_command,
+                stream_delay_ms=0,
+                require_native_engine=True,
+            ),
+            mic_stream_factory=_silent_mic,
+        )
+        orch._cached_greeting_pcm24k = b"\x01\x00" * 480
+        try:
+            # 1. Hostile/urgent notification suppresses proactive small talk
+            assert await orch.handle_button_press(event_id="ring-sup-1") is True
+            orch.mark_greeting_playback_finished_for_test()
+            assert orch._active is not None
+            gen2 = orch._active.barge_in.begin_assistant_turn(echo_active=False)
+            await orch._execute_turn(orch._active, b"", gen2, override_text="Threat statement.")
+            await asyncio.sleep(0.22)
+            assert checkin_calls == 0
+            await orch.stop_active_session(reason="done1")
+
+            # 2. Owner takeover via written reply also suppresses proactive small talk
+            assert await orch.handle_button_press(event_id="ring-sup-2") is True
+            sid2 = orch.active_session_id
+            assert sid2 is not None
+            orch.mark_greeting_playback_finished_for_test()
+            assert orch._active is not None
+            orch._active.context.notified_occupants = True
+            await orch.handle_owner_action(sid2, "DOORBELL_AI_REPLY", "Who is there?")
+            await asyncio.sleep(0.22)
+            assert checkin_calls == 0
+            await orch.stop_active_session(reason="done2")
+        finally:
+            stop_mic = True
+            await orch.stop_active_session(reason="cleanup")
+            await go2rtc.aclose()
+            await loom.aclose()
+            await ha.aclose()
+
+    asyncio.run(_run())
+
+
+def test_standby_checkin_consumes_pending_camera_note_and_rolls_back_if_cancelled_unsaid() -> None:
+    seen_last_user: list[str] = []
+    cancel_in_stream = True
+
+    def _handler(req: httpx.Request) -> httpx.Response:
+        nonlocal cancel_in_stream
+        if req.url.path == "/v1/audio/speech":
+            return httpx.Response(200, content=b"\x04\x00" * 480)
+        if req.url.path == "/v1/chat/completions":
+            body = json.loads(req.content.decode("utf-8"))
+            seen_last_user.append(str(body["messages"][-1].get("content")))
+            sse = (
+                b'data: {"choices":[{"delta":{"content":"Cold night, nice red coat!"}}]}\n\n'
+                b"data: [DONE]\n\n"
+            )
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse)
+        return httpx.Response(200, json={})
+
+    async def _run() -> None:
+        nonlocal cancel_in_stream
+        cfg = Settings(loom_lock_path=LOCK_PATH)
+        engine = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(_handler),
+        )
+        ctx = LoomSessionContext(session_id="cue-rollback-1")
+        ctx.messages = [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "Hi, dropping off flowers."},
+            {"role": "assistant", "content": "Thank you, I let the household know."},
+        ]
+        ctx.pending_camera_note = "SCENE: Visitor in a bright red coat holding a bouquet."
+        calls = 0
+
+        def _cancel_after_entry() -> bool:
+            nonlocal calls
+            calls += 1
+            return cancel_in_stream and calls >= 2
+
+        try:
+            # 1. Aborted mid-LLM before speaking MUST roll back synthetic user cue AND preserve pending_camera_note!
+            aborted_res = await engine.run_standby_smalltalk_checkin(
+                ctx=ctx,
+                generation_id=2,
+                is_cancelled=_cancel_after_entry,
+                on_tts_pcm24k=lambda _c, _g: None,
+            )
+            assert aborted_res.cancelled is True
+            assert ctx.messages[-1]["role"] == "assistant"
+            assert "waiting quietly" not in str(ctx.messages[-1].get("content", "")).lower()
+            assert (
+                ctx.pending_camera_note == "SCENE: Visitor in a bright red coat holding a bouquet."
+            )
+
+            # 2. Normal check-in consumes pending_camera_note so Gemma sees the refreshed frame!
+            cancel_in_stream = False
+            ok_res = await engine.run_standby_smalltalk_checkin(
+                ctx=ctx,
+                generation_id=3,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+            )
+            assert ok_res.cancelled is False
+            assert ctx.pending_camera_note == ""
+            assert (
+                "[Updated camera note: SCENE: Visitor in a bright red coat holding a bouquet.]"
+                in seen_last_user[-1]
+            )
+        finally:
+            await engine.aclose()
+
+    asyncio.run(_run())

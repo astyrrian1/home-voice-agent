@@ -1,0 +1,30 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-json
+      - id: check-toml
+      - id: check-yaml
+      - id: detect-private-key
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.11.2
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy typecheck (src)
+        entry: sh -c 'if [ -x .venv/bin/mypy ]; then exec .venv/bin/mypy src; elif command -v uv >/dev/null 2>&1; then exec uv run --extra dev mypy src; else exec mypy src; fi'
+        language: system
+        pass_filenames: false
+      - id: packaging-invariants
+        name: zero-cloud & zero-private-lan invariants
+        entry: sh -c 'if command -v uv >/dev/null 2>&1; then exec uv run --extra dev pytest -q tests/test_packaging_invariants.py; elif [ -x .venv/bin/python ]; then exec env PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_packaging_invariants.py; else exec env PYTHONPATH=src python3 -m pytest -q tests/test_packaging_invariants.py; fi'
+        language: system
+        pass_filenames: false
