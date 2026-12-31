@@ -121,6 +121,8 @@ def test_audio_input_on_omits_part_for_one_byte_pcm16() -> None:
     asyncio.run(_run())
 
 
+
+
 def test_audio_input_off_never_calls_wav_encoder() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/audio/transcriptions":
@@ -157,6 +159,8 @@ def test_audio_input_off_never_calls_wav_encoder() -> None:
         await engine.aclose()
 
     asyncio.run(_run())
+
+
 
 
 def test_audio_input_off_emits_plain_string_user_message() -> None:
@@ -204,6 +208,8 @@ def test_audio_input_off_emits_plain_string_user_message() -> None:
         await engine.aclose()
 
     asyncio.run(_run())
+
+
 
 
 def test_audio_input_on_emits_valid_multimodal_wav_part_and_text() -> None:
@@ -258,6 +264,8 @@ def test_audio_input_on_emits_valid_multimodal_wav_part_and_text() -> None:
         await engine.aclose()
 
     asyncio.run(_run())
+
+
 
 
 def test_audio_input_on_preserves_prior_user_text_on_alternation_merge() -> None:
@@ -315,6 +323,8 @@ def test_audio_input_on_preserves_prior_user_text_on_alternation_merge() -> None
     asyncio.run(_run())
 
 
+
+
 def test_audio_input_on_stays_plain_text_for_override_or_empty_pcm() -> None:
     seen_bodies: list[dict[str, Any]] = []
 
@@ -362,6 +372,8 @@ def test_audio_input_on_stays_plain_text_for_override_or_empty_pcm() -> None:
         await engine.aclose()
 
     asyncio.run(_run())
+
+
 
 
 @pytest.mark.parametrize("status_code", [400, 422])
@@ -472,6 +484,8 @@ def test_audio_input_http_400_422_falls_back_to_plain_text_and_completes_turn(
     asyncio.run(_run())
 
 
+
+
 def test_audio_input_http_500_is_not_swallowed_and_restores_prior_messages() -> None:
     chat_attempts = 0
 
@@ -514,6 +528,8 @@ def test_audio_input_http_500_is_not_swallowed_and_restores_prior_messages() -> 
     asyncio.run(_run())
 
 
+
+
 def test_audio_input_http_500_restores_pending_and_interrupted_notes() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/audio/transcriptions":
@@ -552,6 +568,8 @@ def test_audio_input_http_500_restores_pending_and_interrupted_notes() -> None:
         await engine.aclose()
 
     asyncio.run(_run())
+
+
 
 
 @pytest.mark.parametrize("status_code", [400, 422])
@@ -597,6 +615,8 @@ def test_audio_input_tts_400_422_before_chunk_1_does_not_retry_llm(status_code: 
         await engine.aclose()
 
     asyncio.run(_run())
+
+
 
 
 def test_audio_input_fallback_appends_user_msg_when_prior_role_is_system() -> None:
@@ -651,6 +671,8 @@ def test_audio_input_fallback_appends_user_msg_when_prior_role_is_system() -> No
     asyncio.run(_run())
 
 
+
+
 @pytest.mark.parametrize("guard", ["spoken_clauses", "tool_boundary", "notified_occupants"])
 def test_audio_input_fallback_refuses_retry_after_side_effects(guard: str) -> None:
     chat_attempts = 0
@@ -700,6 +722,8 @@ def test_audio_input_fallback_refuses_retry_after_side_effects(guard: str) -> No
     asyncio.run(_run())
 
 
+
+
 def _tone_pcm16_16k(duration_ms: int, *, amplitude: int = 0, freq_hz: float = 440.0) -> bytes:
     num_samples = int(duration_ms) * 16
     if amplitude <= 0:
@@ -733,15 +757,31 @@ def test_trim_audio_5s_clip_with_1800ms_speech_burst() -> None:
     orig_ms = len(pcm) // 32
     trimmed_ms = len(trimmed) // 32
     assert orig_ms == 5000
-    assert trimmed_ms == 2200
-    assert trimmed == pcm[1400 * 32 : 3600 * 32]
-    # Audio token reduction at 25 tok/s: 125 -> 55 tokens (-56.0%)
+    # Snaps pure silence padding cleanly back to the 2000 ms Loom audio-token bucket cliff.
+    assert trimmed_ms == 2000
+    assert trimmed == pcm[1500 * 32 : 3500 * 32]
+    # Audio token reduction at 25 tok/s: 125 -> 50 tokens (-60.0%)
     orig_tokens = orig_ms * 25 / 1000
     trimmed_tokens = trimmed_ms * 25 / 1000
     assert orig_tokens == 125.0
-    assert trimmed_tokens == 55.0
+    assert trimmed_tokens == 50.0
     reduction = (len(pcm) - len(trimmed)) / len(pcm)
-    assert math.isclose(reduction, 0.56, abs_tol=1e-6)
+    assert math.isclose(reduction, 0.60, abs_tol=1e-6)
+
+    # When snap_bucket_ms=0, raw pad_ms=200 is preserved verbatim (2200 ms).
+    unsnapped = trim_audio_for_llm_pcm16_16k(
+        pcm, enabled=True, pad_ms=200, min_duration_ms=500, snap_bucket_ms=0
+    )
+    assert len(unsnapped) // 32 == 2200
+
+    # Active speech longer than 2000 ms must never be truncated.
+    long_pcm = (
+        _tone_pcm16_16k(500, amplitude=0)
+        + _tone_pcm16_16k(2200, amplitude=6000)
+        + _tone_pcm16_16k(500, amplitude=0)
+    )
+    long_trimmed = trim_audio_for_llm_pcm16_16k(long_pcm, enabled=True, pad_ms=100)
+    assert len(long_trimmed) // 32 == 2400
 
 
 def test_trim_audio_preserves_silence_and_quiet_ambient() -> None:
@@ -857,14 +897,16 @@ def test_loom_engine_respects_loom_audio_trim_silence(trim_enabled: bool) -> Non
         channels, sampwidth, framerate, frames = _decode_wav(decoded_wav)
         assert (channels, sampwidth, framerate) == (1, 2, 16000)
         if trim_enabled:
-            assert frames == pcm[1400 * 32 : 3600 * 32]
-            assert len(frames) // 32 == 2200
+            assert frames == pcm[1500 * 32 : 3500 * 32]
+            assert len(frames) // 32 == 2000
         else:
             assert frames == pcm
             assert len(frames) // 32 == 5000
         await engine.aclose()
 
     asyncio.run(_run())
+
+
 
 
 def test_loom_engine_audio_input_off_never_calls_trimmer() -> None:
@@ -907,3 +949,24 @@ def test_loom_engine_audio_input_off_never_calls_trimmer() -> None:
         await engine.aclose()
 
     asyncio.run(_run())
+
+
+def test_prompt_preserves_spoken_first_ordering_and_bare_tool_leak_safety() -> None:
+    """Ensure tightened system prompt keeps spoken-first ordering and bare tool names never speak."""
+    from home_voice_agent.loom_text import sanitize_tts_text
+    from home_voice_agent.prompts import build_system_prompt
+
+    prompt = build_system_prompt(LoomSessionContext(session_id="sess-loop6-prompt"))
+    low = prompt.lower()
+    assert "spoken-first" in low
+    assert "very first tokens" in low
+    assert "notify_occupants" in low
+    assert "end_session" in low
+    # Bare trailing tool names must be stripped by sanitize_tts_text
+    assert sanitize_tts_text("No thank you, we're not interested today. end_session") == (
+        "No thank you, we're not interested today."
+    )
+    assert sanitize_tts_text("notify_occupants Got it, thank you.") == "Got it, thank you."
+    assert sanitize_tts_text("I am letting them know now. stay_silent") == (
+        "I am letting them know now."
+    )

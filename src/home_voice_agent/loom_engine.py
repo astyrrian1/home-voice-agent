@@ -1139,12 +1139,33 @@ class LoomConversationEngine:
         if is_cancelled():
             return LoomTurnResult(visitor_transcript="", assistant_reply="", cancelled=True)
 
+        attach_audio_input = (
+            self.settings.loom_audio_input_enabled
+            and len(pcm16_16k) >= 2
+            and override_visitor_text is None
+        )
+        audio_input_part: dict[str, Any] | None = None
         if override_visitor_text is not None:
             transcript = clean_stt_transcript(override_visitor_text)
             stt_sec = max(0.0, float(override_stt_latency_seconds))
         elif precomputed_transcript is not None:
             transcript = clean_stt_transcript(precomputed_transcript[0])
             stt_sec = max(0.0, float(precomputed_transcript[1]))
+            if attach_audio_input:
+                audio_input_part = await asyncio.to_thread(
+                    _build_audio_input_part,
+                    pcm16_16k,
+                    trim_silence=self.settings.loom_audio_trim_silence,
+                )
+        elif attach_audio_input:
+            (transcript, stt_sec), audio_input_part = await asyncio.gather(
+                self.transcribe_pcm16_16k(pcm16_16k),
+                asyncio.to_thread(
+                    _build_audio_input_part,
+                    pcm16_16k,
+                    trim_silence=self.settings.loom_audio_trim_silence,
+                ),
+            )
         else:
             transcript, stt_sec = await self.transcribe_pcm16_16k(pcm16_16k)
 
@@ -1187,24 +1208,22 @@ class LoomConversationEngine:
                 f"{user_turn_content}"
             )
             ctx.interrupted_user_text = ""
-        attach_audio_input = (
-            self.settings.loom_audio_input_enabled
-            and len(pcm16_16k) >= 2
-            and override_visitor_text is None
-        )
         fallback_user_text = user_turn_content
+        if attach_audio_input and audio_input_part is None:
+            audio_input_part = await asyncio.to_thread(
+                _build_audio_input_part,
+                pcm16_16k,
+                trim_silence=self.settings.loom_audio_trim_silence,
+            )
         if ctx.messages[-1]["role"] == "user" and isinstance(ctx.messages[-1].get("content"), str):
             # Maintain strict user/assistant alternation if a prior turn failed before replying
             fallback_user_text = f"{ctx.messages[-1]['content']}\n{user_turn_content}"
             user_content: Any = (
                 [
-                    _build_audio_input_part(
-                        pcm16_16k,
-                        trim_silence=self.settings.loom_audio_trim_silence,
-                    ),
+                    audio_input_part,
                     {"type": "text", "text": fallback_user_text},
                 ]
-                if attach_audio_input
+                if attach_audio_input and audio_input_part is not None
                 else fallback_user_text
             )
             ctx.messages[-1] = {
@@ -1214,13 +1233,10 @@ class LoomConversationEngine:
         else:
             user_content = (
                 [
-                    _build_audio_input_part(
-                        pcm16_16k,
-                        trim_silence=self.settings.loom_audio_trim_silence,
-                    ),
+                    audio_input_part,
                     {"type": "text", "text": user_turn_content},
                 ]
-                if attach_audio_input
+                if attach_audio_input and audio_input_part is not None
                 else user_turn_content
             )
             ctx.messages.append({"role": "user", "content": user_content})

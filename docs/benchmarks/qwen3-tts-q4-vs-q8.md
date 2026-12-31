@@ -106,4 +106,25 @@ Branch `perf/codec-f16` in `astyrrian1/qwen3-tts-loom` adds an opt-in sibling pr
 | Concurrent Gemma decode ABBA (`4` slots) | `50.30 tok/s` | **`54.77 tok/s`** | **`+8.9%`** median *(steady-state slots 3/4: `55.07` vs `54.77 tok/s`)* |
 | Concurrent TTS RTF median (ABBA) | `3.11×` | **`4.30×`** | **`+38.1%`** median *(Slot 1 `Q4` had `-1.9 ms` cold jitter; `C16` min `+33.9 ms`)* |
 
-- **Status:** **Promoted to live `:13320`** (`perf/codec-f16` @ `e5c4c37`). Instant one-line rollback: restore `qwen3-tts.json` (`"preset": "base-q4"`) and `render-model-card.py` from `.bak-pre-c16`, then restart `halo-loom-serve.service`. Live smoke verified on both custom voices (`ttfa=70.4 ms / 4.95× RTF` and `ttfa=62.0 ms / 5.08× RTF`, `clip=0`, exact Granite STT round-trip).
+- **Status:** Superseded live by **`base-q4-c16-p4`** below (previously promoted live on `:13320` at `perf/codec-f16` @ `e5c4c37`). Instant rollback remains available via `.bak-pre-c16` (`base-q4`) or `.bak-pre-p4` (`base-q4-c16`). Live smoke verified on both custom voices (`ttfa=70.4 ms / 4.95× RTF` and `ttfa=62.0 ms / 5.08× RTF`, `clip=0`, exact Granite STT round-trip).
+
+## Follow-Up 2: Code Predictor 5L `Q4_1-32` (`base-q4-c16-p4`, `perf/predictor-q4` @ `fd0fb3b`)
+
+Branch `perf/predictor-q4` in `astyrrian1/qwen3-tts-loom` adds opt-in **`base-q4-c16-p4`** (`tts.weight_quant = 4`, `commands_q4_c16_p4.cxx` / `source_q4_c16_p4`, leaving `base-q4-c16` untouched). It quantizes the 5-layer Code Predictor linear matrices (`q/k/v/o/gate/up/down`, executed 15× per codec frame) to planar **`Q4_1-32`**, while keeping `lm_head.*`, `small_to_mtp_projection`, and `codec_head` in `Q8-32` and the 19 heavy Code2Wav convs + 4 ConvNeXt `pwconv1/2` weights in `FP16`.
+
+- **Preset `weights_bytes`:** `2,348,820,612 B` (`base-q4-c16`) → **`2,314,414,212 B`** (`base-q4-c16-p4`, **`-34.4 MB` / `-32.8 MiB`**; **`-756.2 MiB` total vs `base-q8`**).
+- **Compile-report (`amdgpu:gfx1151`):** **`0 B` private memory** and **`0` VGPR spills** across all 8 new Q4 predictor kernels (`100%` modeled occupancy on all 4 M=1 decode kernels + `po_m2` + `pdown_m2`; `75%` `gateup_m2`; `62%` `qkv_m2`).
+- **Real-corpus evaluation (`:13328` staging vs live `:13320` `base-q4-c16`, `n=11` canonical + `n=21` real replies):**
+
+| Metric | `base-q4-c16` (prior live) | **`base-q4-c16-p4`** | Delta |
+| --- | ---: | ---: | --- |
+| Canonical round-trip WER mean (`n=11`) | `0.0000` | **`0.0000`** (`11/11` exact) | tie |
+| Real-corpus round-trip WER mean (`n=21`) | `0.0354` | **`0.0319`** | **`-0.0035` better** |
+| Solo canon / real median TTFA & RTF | `~65 ms / ~5.0×` | **`62.4 ms / 5.37×`** & **`62.0 ms / 5.32×`** | **`+7–8%` faster** |
+| Clipping / NaN samples | `0 / 0` | **`0 / 0`** | clean |
+| Interleaved ABBA conc. Gemma decode (`6` pairs) | `59.75 tok/s` | **`63.99 tok/s`** | **`+7.1%`** |
+| Interleaved ABBA conc. TTS RTF / TTFA | `4.654× / 90.5 ms` | **`5.030× / 89.6 ms`** | **`+8.1%` / `-0.9 ms`** |
+
+- **Staging margin caveat:** 25/27 staging runs hit **`85.3 ms`** zero-hold margin (above all 6 `c16` ABBA slots `79.3–84.1 ms`); two isolated preemption spikes (`real_long_07` `15.0 ms` and ABBA slot 11 `1.5 ms`, both positive, zero underruns) occurred during co-resident staging.
+- **Live promotion & 10-call verification (`:13320`, no co-resident `:13328`):** **`PROMOTED_LIVE`** — **10/10 calls** (5 solo incl. `real_long_07` on both custom voices + 5 concurrent TTS + `img_plus_aud_5s`) hit **`85.3 ms` min margin** and **`clip=0`** (solo `59.4–63.6 ms / 5.33–5.52×`; concurrent `67.52 tok/s` median / `70.75 tok/s` peak, `4.24×` RT). Post-Loop-6 uncontended 4-rep concurrent run reached **`69.45 tok/s` median / `4.346×` TTS RTF / `94.0 ms` TTFA / `85.3 ms` margin**.
+- **Rollback:** Restore `qwen3-tts.json` and `render-model-card.py` from `.bak-pre-p4` (`base-q4-c16`) or `.bak-pre-c16` (`base-q4`), then restart `halo-loom-serve.service`.

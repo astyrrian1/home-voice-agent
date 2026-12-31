@@ -245,9 +245,10 @@ def trim_audio_for_llm_pcm16_16k(
     pcm_bytes: bytes,
     *,
     enabled: bool = True,
-    pad_ms: int = 200,
+    pad_ms: int = 100,
     min_duration_ms: int = 500,
     rms_threshold: float = 0.008,
+    snap_bucket_ms: int = 2000,
 ) -> bytes:
     """Trim leading/trailing silence from 16 kHz mono PCM16 for multimodal LLM input.
 
@@ -259,6 +260,9 @@ def trim_audio_for_llm_pcm16_16k(
     - Pads active bounds by ``pad_ms`` on each side (clamped to clip bounds) and
       expands symmetrically around center up to ``min_duration_ms`` when shorter
       (or returns the full clip if the original is already shorter).
+    - When ``snap_bucket_ms > 0``, trims excess pure padding (never active speech)
+      if padding alone pushed the clip across a ``snap_bucket_ms`` encoder bucket
+      boundary (Loom ``gemma4a`` allocates audio tokens in 2 s / 50-token buckets).
     """
     if not enabled or len(pcm_bytes) < 2:
         return pcm_bytes
@@ -301,6 +305,28 @@ def trim_audio_for_llm_pcm16_16k(
     pad_samples = max(0, int(pad_ms) * samples_per_ms)
     trim_start = max(0, first_active - pad_samples)
     trim_end = min(total_samples, last_active + pad_samples)
+
+    # Avoid paying an entire extra 2s (50-token) audio encoder bucket purely for silence padding.
+    bucket_samples = int(snap_bucket_ms) * samples_per_ms if snap_bucket_ms > 0 else 0
+    if bucket_samples > 0:
+        active_len = last_active - first_active
+        trimmed_len = trim_end - trim_start
+        if trimmed_len > bucket_samples and active_len <= ((trimmed_len - 1) // bucket_samples) * bucket_samples:
+            target_len = ((trimmed_len - 1) // bucket_samples) * bucket_samples
+            if target_len >= min_samples:
+                excess = trimmed_len - target_len
+                left_pad = first_active - trim_start
+                right_pad = trim_end - last_active
+                # Remove excess symmetrically from padding only (never touching active speech).
+                drop_right = min(right_pad, (excess + 1) // 2)
+                drop_left = min(left_pad, excess - drop_right)
+                rem_excess = excess - drop_right - drop_left
+                if rem_excess > 0 and right_pad - drop_right >= rem_excess:
+                    drop_right += rem_excess
+                elif rem_excess > 0 and left_pad - drop_left >= rem_excess:
+                    drop_left += rem_excess
+                trim_start += drop_left
+                trim_end -= drop_right
 
     trimmed_len = trim_end - trim_start
     if trimmed_len < min_samples:

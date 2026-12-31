@@ -361,3 +361,53 @@ Executed via `podman run --rm --network=host --userns=keep-id` against live `:13
 | Parallel `notify_occupants` | **`686.89 ms`** | `795.61 ms` | `+108.72 ms` |
 | Streaming `base-q4-c16` TTS-1st | `78.84 ms` (`RTF=0.24` / `4.17× RT`) | **`78.22 ms`** (`RTF=0.23` / `4.35× RT`) | identical |
 | **True E2E turn (excl / incl `470 ms` silence)** | **`243.19 / 713.18 ms`** | **`422.06 / 892.06 ms`** | **`+178.87 ms`** |
+
+---
+
+## 9. 6-Loop Live-Stack Optimization Sprint (`Loop 0 → Loop 6`)
+
+All six iterative optimization loops completed against the live Strix Halo stack (`:13320` `qwen3-tts-loom` + Granite CTC, `:13321` `gemma4-e4b-audio-loom`, `:8189` `home-voice-agent:0.1.0`), with every GPU run serialized under a shared lock and every decision backed by measured before/after metrics.
+
+### Loop-by-Loop Progression Table
+
+| Loop | Target & Change | Repo / Commit | Key Metric Before → After | Decision |
+| --- | --- | --- | --- | --- |
+| **Loop 0** | Locked baseline (`OPT_LEVEL=9` + `base-q4-c16`) | `a59ac7a` / `e5c4c37` | `audio_vad` E2E **`422.06 ms`** (p95 `651.54`), `notify` **`795.61 ms`** (p95 `1,334.45`), `prefill` `379.45 ms` (`1,860` ptok), `TTFT` `86.46 ms`, wall `22.87 s` | baseline |
+| **Loop 1** | Overlap `_build_audio_input_part` + Granite STT via `asyncio.gather` + spoken-first ordering rule in `prompts/concierge_system.md` | `home-voice-agent` | E2E `422.06 →` **`314.33 ms`** (**`-107.73 ms`, `-25.5%`**); `notify` `795.61 →` **`674.23 ms`** (p95 `1,334.45 → 1,082.60 ms`); `TTFT` `86.46 → 81.02 ms` *(surfaced `1,928`-ptok prefill cliff: `379 → 831 ms`)* | **KEEP** |
+| **Loop 2** | `gemma4a` 2-second (`50`-token) audio bucket-cliff snap (`pad_ms=200 → 100`, `snap_bucket_ms=2000`, pure silence padding only) | `home-voice-agent` | `padded_4s` `112 → 62 ptok`; E2E `314.33 →` **`298.40 ms`** (**`-123.66 ms` vs L0**, p95 **`407.43 ms`**); `TTFT` `80.30 ms`; `decode` `53.13 tok/s` | **KEEP** |
+| **Loop 3** | Full `completion_spin_ns` bracket on `:13320` & `:13321`: `(0,500k)`, `(200k,200k)`, `(500k,500k)`, `(2M,500k)`, `(2M,1M)`, `(2M,2M)`, `(4M,2M)` | live systemd units | Winner **`(2000000, 1000000)`**: solo `113.4 →` **`124.91 tok/s`**, conc LLM `58.80 →` **`61.13 tok/s`** (`+4.0%` vs same-run anchor), conc TTS `99.2 ms / 3.67× / 68.3 ms` → **`93.9 ms / 3.90× / 77.2 ms`** | **KEEP_NEW** |
+| **Loop 4a** | `gemma4a` exact `siluf` vs `approximate::siluf` on `4096×1024_silu_h16` | `gemma4-e4b-audio-loom` | `ambient_NO_SPEECH` `5/9 → 6/9` (`+1`), `real_speech` `9/10`, **but** `up_4096` `+0.318 ms` raw (`~+0.18 ms` net, total `9.527 ms` — exceeds `+0.15 ms` budget) | **REVERT** |
+| **Loop 4b** | `gemma4a` `q8v3_qkv_bn64_1024`: drop 3 duplicate `w*_s` descriptors + uniform `proj` epilogue branch | `gemma4-e4b-audio-loom` **`30ee043`** | `priv_mem` `64 B →` **`0 B`** (`0 B` spills/reload across all 8 `q8v3` kernels!); `qkv_bn64` `0.795 →` **`0.745 ms`** (`-6.3%`); `conformer_mm` `6.019 →` **`5.847 ms`**; **6-rep warm HAL `5 s`: `8.489/8.397 → 8.183 ms` (`3.79×` vs ROCm `b1328` warm `31.0 ms`)**; linked `loom-test` `3/3` PASS; Suite 1 `9/10, 5/9` | **KEEP & LIVE** |
+| **Loop 5** | `qwen3-tts-loom` opt-in Code Predictor 5L `Q4_1-32` (`base-q4-c16-p4`, `tts.weight_quant=4`; `lm_head`/MTP/`codec_head` kept `Q8-32`) | `qwen3-tts-loom` **`fd0fb3b`** (`perf/predictor-q4`) | Weights `2,348.8 →` **`2,314.4 MB`** (`-32.8 MiB`); `0 B` priv/spills all 8 kernels; canon WER **`0.0000`** (`11/11`, `62.4 ms / 5.37×`); real WER `0.0354 →` **`0.0319`** (`n=21`); ABBA conc LLM `59.75 →` **`63.99 tok/s`** (`+7.1%`), TTS RTF `4.654× →` **`5.030×`** (`+8.1%`); live 10/10 gate **`85.3 ms` min margin, `clip=0`** | **PROMOTED LIVE** |
+| **Loop 6** | Tighten `prompts/concierge_system.md` (`6,030 → 4,184` chars, keeping every rule + spoken-first ordering) + real `CONCIERGE_TOOLS` Suite 4 + bare tool-name safety test | `home-voice-agent` | `prefill_prompt_tokens` `1,928 →` **`1,562`**, cold `prefill` `843.05 →` **`382.97 ms`** (**`-460.1 ms` cliff eliminated!**); **E2E `262.18 ms`** (p95 **`465.38 ms`**), **`notify` `551.55 ms`** (p95 **`680.75 ms`**), **`wall` `16.38 s`** (`-28.4%` vs L0) | **KEEP & LIVE** |
+
+### Final Live Stack Measurements (Post-Loop 6, Uncontended GPU)
+
+#### End-to-End Doorbell Pipeline (`run_e2e_doorbell_bench.py`, `warmup=1`, `reps=2`)
+
+| Metric | Loop 0 `audio_vad` | **Loop 6 `audio_vad`** | Delta vs L0 | **Loop 6 `no_audio`** | Audio vs No-Audio |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Prefill prompt tokens | `1,860` | **`1,562`** | `-298 ptok` | `1,562` | identical |
+| Cold multimodal prefill (med / p95) | `379.45 / 430.75 ms` | **`382.97 / 429.79 ms`** | cliff fixed (`-460 ms` vs L2) | `394.91 / 472.72 ms` | **`-11.94 ms`** |
+| LLM TTFT (med / p95) | `86.46 / 122.31 ms` | **`78.39 / 112.06 ms`** | **`-8.07 ms`** | `51.48 / 61.03 ms` | `+26.91 ms` |
+| Parallel `notify_occupants` (med / p95) | `795.61 / 1,334.45 ms` | **`551.55 / 680.75 ms`** | **`-244.06 ms` (`-30.7%`)** | `660.88 / 728.06 ms` | **`-109.33 ms` faster** |
+| Streaming TTS 1st chunk (med / p95) | `78.22 / 174.31 ms` | **`76.59 / 156.91 ms`** | `-1.63 ms` | `74.60 / 180.09 ms` | `+1.99 ms` |
+| **True E2E turn excl. silence (med / p95)** | `422.06 / 651.54 ms` | **`262.18 / 465.38 ms`** | **`-159.88 ms` (`-37.9%`)** | `226.62 / 410.02 ms` | **`+35.56 ms`** *(was `+178.9 ms`!)* |
+| **True E2E turn incl. `470 ms` silence (med / p95)** | `892.06 / 1,121.54 ms` | **`732.17 / 935.38 ms`** | **`-159.89 ms` (`-17.9%`)** | `696.62 / 880.02 ms` | `+35.55 ms` |
+| Timed wall (8 sessions / 16 turns) | `22.87 s` | **`16.38 s`** | **`-6.49 s` (`-28.4%`)** | `19.64 s` | **`-3.26 s` faster** |
+| Warm greeting cache (`3.44 s` audio) | `115.39 / 911.12 ms` | **`63.47 / 657.76 ms`** | **`-45.0%` / `-27.8%`** | `62.44 / 654.33 ms` | identical |
+| Functional checks | `6 / 2 / 16 / true` | **`6 / 2 / 16 / true`** | intact | `6 / 2 / 16 / true` | identical |
+
+#### Live Concurrent TTS (`base-q4-c16-p4`) + Gemma Audio `img_plus_aud_5s` (`8.183 ms`, `4` Reps)
+
+- **LLM TTFT (cold uncached `img+aud_5s`):** **`422.4 ms`** *(down `-56.8 ms` vs pre-sprint `479.2 ms`; `2.25×` faster than ROCm `b1328` Audio `948.6 ms`)*
+- **LLM Decode:** **`69.45 tok/s` median** (`67.18–69.81 tok/s`; **`+15.2%`** vs pre-sprint `60.27 tok/s`, **`+105%`** vs ROCm `b1328` Audio `33.87 tok/s`)
+- **TTS TTFA / RTF / Margin:** **`94.0 ms` / `4.346×` RT / `85.3 ms` min margin** on `4/4` runs, `clip=0`
+
+#### Suite 1 (`n=19`) & Suite 4 (`n=10` Clean Canonical with Real `CONCIERGE_TOOLS` Schema)
+
+- **Suite 1 (`n=19` real clips):** `real_speech=9/10`, `ambient_NO_SPEECH=5/9` *(unchanged vs `OPT_LEVEL=9` baseline)*.
+- **Suite 4 (`n=10` clean canonical, real `CONCIERGE_TOOLS` schema):**
+  - **Cascaded:** `notify=9/10`, `end=6/10`, `urgent=0/1`, `leaks=0`, `raw_leaks=0`, `E2E=535.3 ms`.
+  - **Native Audio:** `notify=9/10`, `end=5/10`, `urgent=0/1`, **`leaks=0`** (`raw_leaks=1`, cleanly stripped by `sanitize_tts_text`), **`E2E=397.4 ms` (`-137.9 ms` faster than cascaded)**, `TTFT=78.5 ms`.
+  - *Honest caveats:* (1) `urgent_water` invoked `notify_occupants` without `urgent: true` on both arms (`0/1` — follow-up prompt tuning item). (2) Only clean canonical clips (`n=10`) ran in this script path (`noisy3db` files reside in a separate subdir). (3) `gemma4a` `ambient_NO_SPEECH` remains `5/9` vs ROCm `mmproj-F16` `8/9`; exact `siluf` recovers `6/9` at `~+0.18 ms` net on `up_4096`. (4) A `~1,920`-token prefill cliff doubled cold multimodal prefill (`379 → 843 ms`) when the prompt grew from `1,860 → 1,928` tokens; tightening to `1,562` tokens permanently resolved it.
