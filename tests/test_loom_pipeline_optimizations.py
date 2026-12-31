@@ -164,6 +164,18 @@ def test_midstream_completed_inline_json_tool_streams_reply_immediately_and_reco
     silent_call = '{"name":"stay_silent","reason":"passerby"} Trailing words.'
     assert extract_completed_inline_tool_prefix(silent_call) == (silent_call, None, False)
 
+    # Pythonic inline calls strip mid-stream when balanced, hold when unbalanced or stay_silent
+    py_call = 'notify_occupants(purpose="FedEx delivery (side gate)") I see. A package!'
+    py_stripped, py_notif, py_end = extract_completed_inline_tool_prefix(py_call)
+    assert py_stripped == "I see. A package!"
+    assert py_notif is not None
+    assert py_notif.purpose == "FedEx delivery (side gate)"
+    assert py_end is False
+    py_partial = 'notify_occupants(purpose="FedEx delivery'
+    assert extract_completed_inline_tool_prefix(py_partial) == (py_partial, None, False)
+    py_silent = 'stay_silent(reason="waiting") Trailing words.'
+    assert extract_completed_inline_tool_prefix(py_silent) == (py_silent, None, False)
+
     tts_inputs: list[str] = []
     notified_before_stream_end: list[bool] = []
     stream_done = False
@@ -227,11 +239,70 @@ def test_midstream_completed_inline_json_tool_streams_reply_immediately_and_reco
         assert tts_inputs
         assert all("notify_occupants" not in s and "{" not in s for s in tts_inputs)
         assert tts_inputs[0] == "I see. A package delivery."
-        assert any(
-            m.get("role") == "tool" and m.get("name") == "notify_occupants" for m in ctx.messages
-        )
+        # Prefix-cache mode (no X-Loom-Checkpoint): keep raw assistant turn verbatim for KV hit
+        # while ctx.notified_occupants prevents duplicate notifications and res.assistant_reply is clean.
+        assert ctx.notified_occupants is True
         assert ctx.messages[-1]["role"] == "assistant"
-        assert "{" not in str(ctx.messages[-1]["content"])
+        assert "notify_occupants" in str(ctx.messages[-1]["content"])
+        assert "{" not in res.assistant_reply
+        assert "notify_occupants" not in res.assistant_reply
+        await engine.aclose()
+
+    asyncio.run(_run())
+
+
+def test_inline_tool_only_step2_preserves_kv_prefix_without_checkpoint() -> None:
+    seen_step2_msgs: list[dict[str, object]] = []
+    raw_inline = '{"name":"notify_occupants","purpose":"Parcel delivery"}'
+
+    def _handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/v1/chat/completions":
+            body = json.loads(req.content.decode("utf-8"))
+            msgs = body["messages"]
+            if len(msgs) == 2:
+                sse = f"data: {json.dumps({'choices': [{'delta': {'content': raw_inline}}]})}\n\ndata: [DONE]\n\n"
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/event-stream"},
+                    content=sse.encode(),
+                )
+            seen_step2_msgs.extend(msgs)
+            sse2 = (
+                b'data: {"choices":[{"delta":{"content":"I let them know about your parcel."}}]}\n\n'
+                b"data: [DONE]\n\n"
+            )
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=sse2,
+            )
+        if req.url.path == "/v1/audio/speech":
+            return httpx.Response(200, content=b"\x08\x00" * 960)
+        raise AssertionError(f"Unexpected URL: {req.url}")
+
+    async def _run() -> None:
+        cfg = Settings(loom_lock_path=LOCK_PATH)
+        engine = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(_handler),
+        )
+        ctx = LoomSessionContext(session_id="sess-inline-kv-s2")
+        res = await engine.run_visitor_turn(
+            ctx=ctx,
+            pcm16_16k=b"",
+            override_visitor_text="I have a parcel delivery.",
+            generation_id=1,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda _c, _g: None,
+        )
+        assert res.notification is not None
+        assert "parcel" in res.assistant_reply.lower()
+        assert "{" not in res.assistant_reply
+        # Step 2 must keep Step 1's raw inline assistant message verbatim to preserve KV cache!
+        assert seen_step2_msgs[2] == {"role": "assistant", "content": raw_inline}
+        assert seen_step2_msgs[3]["role"] == "user"
+        assert "household_notified" in str(seen_step2_msgs[3]["content"])
         await engine.aclose()
 
     asyncio.run(_run())
@@ -631,8 +702,355 @@ def test_resize_snapshot_jpeg_downscales_oversized_frames_and_prefill_uses_one_t
         )
         ctx = LoomSessionContext(session_id="sess-prefill-1tok")
         await engine.prefill_session_context(ctx=ctx, snapshot_jpeg=big)
-        assert seen_max_tokens == [72]
+        assert seen_max_tokens == [36]
         assert seen_image_sizes == [(640, 360)]
         await engine.aclose()
 
     asyncio.run(_run())
+
+
+def test_live_backchannel_jitter_buffer_respects_cushion_scale() -> None:
+    from home_voice_agent.go2rtc_bridge import Go2RtcBridge
+    from home_voice_agent.ha_ws import HomeAssistantBridge
+    from home_voice_agent.orchestrator import DoorbellOrchestrator
+    from home_voice_agent.zones import VoiceZoneConfig
+
+    async def _check_scale(scale: float, expected_frames: int) -> None:
+        cfg = Settings(
+            passive_mode=False,
+            loom_lock_path=LOCK_PATH,
+            tts_vocoder_cushion_scale=scale,
+            aec_require_native_engine=False,
+        )
+        transport = httpx.MockTransport(lambda _req: httpx.Response(200, json={}))
+        ha = HomeAssistantBridge(settings=cfg, http_transport=transport)
+        go2rtc = Go2RtcBridge(
+            go2rtc_base_url=cfg.go2rtc_base_url,
+            rtsp_url=cfg.go2rtc_rtsp_url,
+            talk_stream=cfg.go2rtc_talk_stream,
+            passive_mode=True,
+            http_transport=transport,
+        )
+        loom = LoomConversationEngine(
+            settings=cfg, lock=load_loom_lock(LOCK_PATH), http_transport=transport
+        )
+        orch = DoorbellOrchestrator(settings=cfg, ha=ha, loom=loom, go2rtc=go2rtc)
+        orch.ha.ai_enabled = True
+        orch.ha.door_open = False
+        orch._cached_greeting_pcm24k = b"\x00\x00" * 480
+        zone = VoiceZoneConfig(
+            zone_id="front_door",
+            display_name="Front Door",
+            go2rtc_rtsp_url=cfg.go2rtc_rtsp_url,
+            go2rtc_talk_stream=cfg.go2rtc_talk_stream,
+            aec_stream_delay_ms=120,
+            half_duplex_mode=False,
+        )
+
+        async def _fake_acquire_aec(*_args: object, **_kwargs: object) -> None:
+            return None
+
+        async def _fake_release_aec(*_args: object, **_kwargs: object) -> None:
+            return None
+
+        orch._acquire_aec = _fake_acquire_aec  # type: ignore[method-assign]
+        orch._release_aec = _fake_release_aec  # type: ignore[method-assign]
+
+        async def _fake_ensure_talk_drain(*_args: object, **_kwargs: object) -> bool:
+            return False
+
+        go2rtc.ensure_talk_drain = _fake_ensure_talk_drain  # type: ignore[method-assign]
+        captured_frames: list[int] = []
+        orig_cls = __import__(
+            "home_voice_agent.orchestrator", fromlist=["DoorbellSpeakerQueue"]
+        ).DoorbellSpeakerQueue
+
+        class _CapturingQueue(orig_cls):  # type: ignore[valid-type, misc]
+            def __init__(self, *args: object, **kwargs: object) -> None:
+                super().__init__(*args, **kwargs)
+                captured_frames.append(self._jitter_buffer_frames)
+
+        import home_voice_agent.orchestrator as orch_mod
+
+        orch_mod.DoorbellSpeakerQueue = _CapturingQueue  # type: ignore[misc]
+        try:
+            ok, detail = await orch._admit_duplex_session_locked(
+                zone=zone,
+                trigger_reason="test",
+                trigger_event_id="evt-1",
+                extra_context="",
+                preempted=False,
+            )
+            assert (ok, detail) == (False, "talk_drain_failed")
+            assert captured_frames == [expected_frames]
+        finally:
+            orch_mod.DoorbellSpeakerQueue = orig_cls  # type: ignore[misc]
+            await loom.aclose()
+            await go2rtc.aclose()
+            await ha.aclose()
+
+    asyncio.run(_check_scale(0.0, 0))
+    asyncio.run(_check_scale(1.0, 33))
+
+
+def test_detect_verbal_notification_claim_catches_them_and_everyone_without_false_positives() -> (
+    None
+):
+    from home_voice_agent.loom_text import detect_verbal_notification_claim
+
+    assert detect_verbal_notification_claim("Got it, thank you. I'll let them know right away.")
+    assert detect_verbal_notification_claim("I'm alerting everyone inside now.")
+    assert detect_verbal_notification_claim("I have notified the household.")
+
+    assert not detect_verbal_notification_claim("I'll let you know if anything changes.")
+    assert not detect_verbal_notification_claim("Have a good afternoon!")
+    assert not detect_verbal_notification_claim("You can let them know yourself.")
+    assert not detect_verbal_notification_claim("No thank you, we aren't interested.")
+
+
+def test_leading_silence_trimmer_and_stream_tts_clause_cancellation() -> None:
+    from home_voice_agent.dsp import FRAME_BYTES_24K, LeadingSilenceTrimmer
+
+    silence_frame = struct.pack("<480h", *([1, -1] * 240))
+    speech_frame = struct.pack("<480h", *([1000, -1000] * 240))
+    assert len(silence_frame) == FRAME_BYTES_24K
+    assert len(speech_frame) == FRAME_BYTES_24K
+
+    # 1. 100 ms leading silence (5 frames) -> drops 4 frames (80 ms), keeps 1 lookback + speech
+    trimmer = LeadingSilenceTrimmer()
+    pcm_in = silence_frame * 5 + speech_frame * 2
+    emitted = trimmer.push(pcm_in)
+    assert emitted == silence_frame + speech_frame * 2
+    assert trimmer.push(speech_frame) == speech_frame
+    assert trimmer.flush() == b""
+
+    # 2. 460 ms leading silence (23 frames > max_trim_frames=15) -> drops 15 frames, keeps rest
+    trimmer_cap = LeadingSilenceTrimmer(max_trim_frames=15)
+    long_in = silence_frame * 23 + speech_frame
+    emitted_cap = trimmer_cap.push(long_in)
+    assert emitted_cap == silence_frame * 8 + speech_frame
+    assert trimmer_cap.flush() == b""
+
+    # 3. All-quiet / tiny mock PCM -> push holds, flush emits verbatim
+    mock_pcm = b"\x04\x00" * 960
+    trimmer_mock = LeadingSilenceTrimmer()
+    assert trimmer_mock.push(mock_pcm) == b""
+    assert trimmer_mock.flush() == mock_pcm
+
+    # 4. Cancellation during stream_tts_clause must NOT flush held silence
+    cancelled = False
+    collected: list[bytes] = []
+
+    async def _quiet_stream() -> AsyncIterator[bytes]:
+        nonlocal cancelled
+        yield silence_frame * 2
+        cancelled = True
+        yield silence_frame * 2
+
+    def _handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/v1/audio/speech":
+            return httpx.Response(200, stream=_AsyncChunkStream(_quiet_stream()))
+        raise AssertionError(f"Unexpected URL: {req.url}")
+
+    async def _run_cancel() -> None:
+        cfg = Settings(loom_lock_path=LOCK_PATH)
+        engine = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(_handler),
+        )
+        ok = await engine.stream_tts_clause(
+            "Hello there.",
+            generation_id=1,
+            is_cancelled=lambda: cancelled,
+            on_tts_pcm24k=lambda chunk, _g: collected.append(chunk),
+        )
+        assert ok is False
+        assert collected == []
+        await engine.aclose()
+
+    asyncio.run(_run_cancel())
+
+
+def test_tier2_review_regression_guards() -> None:
+    from home_voice_agent.dsp import FRAME_BYTES_24K, LeadingSilenceTrimmer
+    from home_voice_agent.loom_text import (
+        detect_verbal_notification_claim,
+        extract_completed_inline_tool_prefix,
+        extract_inline_tool_calls,
+    )
+
+    # 1. Balanced Pythonic stripper on nested parens, urgent=True, and escaped quotes
+    nested_call = (
+        'Got it, thank you. notify_occupants(purpose="Pipe burst (garage)", urgent=True)'
+    )
+    for fn in (extract_inline_tool_calls, extract_completed_inline_tool_prefix):
+        stripped, notif, end_req = fn(nested_call)
+        assert stripped.strip() == "Got it, thank you."
+        assert notif is not None
+        assert notif.purpose == "Pipe burst (garage)"
+        assert notif.urgent is True
+        assert end_req is False
+
+    quoted_call = (
+        'notify_occupants(purpose="Said \\"hello\\" (side gate)", urgent=true) One moment.'
+    )
+    q_stripped, q_notif, q_end = extract_inline_tool_calls(quoted_call)
+    assert q_stripped == "One moment."
+    assert q_notif is not None
+    assert "side gate" in q_notif.purpose
+    assert q_notif.urgent is True
+    assert q_end is False
+
+    # 2. Verbal notification claim: urgent/let-me phrases vs strict negations
+    assert detect_verbal_notification_claim("Understood, alerting them now.")
+    assert detect_verbal_notification_claim("Let me alert them.")
+    assert detect_verbal_notification_claim("I'm going to let them know right away.")
+    assert not detect_verbal_notification_claim("I'm not letting them know.")
+    assert not detect_verbal_notification_claim("I won't notify them.")
+    assert not detect_verbal_notification_claim("I can't alert them.")
+    assert not detect_verbal_notification_claim("I'll let you know.")
+
+    # 3. LeadingSilenceTrimmer: max_trim_frames=0 passthrough and odd-byte splits
+    silence_frame = struct.pack("<480h", *([1, -1] * 240))
+    speech_frame = struct.pack("<480h", *([1000, -1000] * 240))
+    t0 = LeadingSilenceTrimmer(max_trim_frames=0)
+    assert t0.push(silence_frame * 2) == silence_frame * 2
+    assert t0.flush() == b""
+
+    t_odd = LeadingSilenceTrimmer()
+    combined = silence_frame * 3 + speech_frame
+    emitted = t_odd.push(combined[:1501]) + t_odd.push(combined[1501:]) + t_odd.flush()
+    assert emitted == silence_frame + speech_frame
+    assert len(emitted) % FRAME_BYTES_24K == 0
+
+    # 4. Native speak-first preamble + tool_calls runs Step 2 and keeps tool_calls + role="tool"
+    def _native_preamble_handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/v1/audio/speech":
+            return httpx.Response(200, content=b"\x08\x00" * 960)
+        if req.url.path == "/v1/chat/completions":
+            body = json.loads(req.content.decode("utf-8"))
+            if body["messages"][-1].get("role") == "tool":
+                sse2 = (
+                    b'data: {"choices":[{"delta":{"content":"I let them know about the parcel."}}]}\n\n'
+                    b"data: [DONE]\n\n"
+                )
+                return httpx.Response(
+                    200, headers={"content-type": "text/event-stream"}, content=sse2
+                )
+            sse1 = (
+                b'data: {"choices":[{"delta":{"content":"Got it, thank you."}}]}\n\n'
+                b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"notify_occupants","arguments":"{\\"purpose\\":\\"Parcel delivery\\"}"}}]}}]}\n\n'
+                b"data: [DONE]\n\n"
+            )
+            return httpx.Response(
+                200, headers={"content-type": "text/event-stream"}, content=sse1
+            )
+        raise AssertionError(f"Unexpected URL: {req.url}")
+
+    async def _run_native_preamble() -> None:
+        cfg = Settings(loom_lock_path=LOCK_PATH)
+        engine = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(_native_preamble_handler),
+        )
+        ctx = LoomSessionContext(session_id="sess-native-preamble")
+        res = await engine.run_visitor_turn(
+            ctx=ctx,
+            pcm16_16k=b"",
+            override_visitor_text="Parcel delivery for you.",
+            generation_id=1,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda _c, _g: None,
+        )
+        assert res.notification is not None
+        assert res.assistant_reply == "Got it, thank you. I let them know about the parcel."
+        assert ctx.messages[2]["role"] == "assistant"
+        assert ctx.messages[2]["content"] == "Got it, thank you."
+        assert ctx.messages[2].get("tool_calls")
+        assert ctx.messages[3]["role"] == "tool"
+        assert ctx.messages[4] == {
+            "role": "assistant",
+            "content": "I let them know about the parcel.",
+        }
+        await engine.aclose()
+
+    asyncio.run(_run_native_preamble())
+
+    # 5. Barge-in during Step 2 in preserve_inline_kv mode closes trailing [Tool result: user msg
+    raw_inline = '{"name":"notify_occupants","purpose":"Parcel"}'
+    cancel_flag = False
+    seen_turn2_msgs: list[dict[str, object]] = []
+
+    def _barge_step2_handler(req: httpx.Request) -> httpx.Response:
+        nonlocal cancel_flag
+        if req.url.path == "/v1/audio/speech":
+            return httpx.Response(200, content=b"\x08\x00" * 960)
+        if req.url.path == "/v1/chat/completions":
+            body = json.loads(req.content.decode("utf-8"))
+            msgs = body["messages"]
+            if len(msgs) == 2:
+                sse1 = f"data: {json.dumps({'choices': [{'delta': {'content': raw_inline}}]})}\n\ndata: [DONE]\n\n"
+                return httpx.Response(
+                    200, headers={"content-type": "text/event-stream"}, content=sse1.encode()
+                )
+            if str(msgs[-1].get("content") or "").startswith("[Tool result:"):
+                cancel_flag = True
+                sse2 = (
+                    b'data: {"choices":[{"delta":{"content":"Letting them know."}}]}\n\n'
+                    b"data: [DONE]\n\n"
+                )
+                return httpx.Response(
+                    200, headers={"content-type": "text/event-stream"}, content=sse2
+                )
+            seen_turn2_msgs.extend(msgs)
+            sse3 = (
+                b'data: {"choices":[{"delta":{"content":"Sure, happy to help."}}]}\n\n'
+                b"data: [DONE]\n\n"
+            )
+            return httpx.Response(
+                200, headers={"content-type": "text/event-stream"}, content=sse3
+            )
+        raise AssertionError(f"Unexpected URL: {req.url}")
+
+    async def _run_barge_step2() -> None:
+        nonlocal cancel_flag
+        cfg = Settings(loom_lock_path=LOCK_PATH)
+        engine = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(_barge_step2_handler),
+        )
+        ctx = LoomSessionContext(session_id="sess-barge-kv-s2")
+        res1 = await engine.run_visitor_turn(
+            ctx=ctx,
+            pcm16_16k=b"",
+            override_visitor_text="Parcel delivery.",
+            generation_id=1,
+            is_cancelled=lambda: cancel_flag,
+            on_tts_pcm24k=lambda _c, _g: None,
+        )
+        assert res1.barge_in_rolled_back is True
+        assert ctx.messages[-1] == {
+            "role": "assistant",
+            "content": "[notified; reply interrupted]",
+        }
+        cancel_flag = False
+        await engine.run_visitor_turn(
+            ctx=ctx,
+            pcm16_16k=b"",
+            override_visitor_text="Where should I leave it?",
+            generation_id=2,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda _c, _g: None,
+        )
+        assert seen_turn2_msgs[-2] == {
+            "role": "assistant",
+            "content": "[notified; reply interrupted]",
+        }
+        assert seen_turn2_msgs[-1]["role"] == "user"
+        assert "[Tool result:" not in str(seen_turn2_msgs[-1]["content"])
+        await engine.aclose()
+
+    asyncio.run(_run_barge_step2())

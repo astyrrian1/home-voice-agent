@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 
-from .dsp import Pcm24kTempoFilter
+from .dsp import LeadingSilenceTrimmer, Pcm24kTempoFilter
 from .loom_engine import (
     TTS_STREAM_CHUNK_BYTES,
     LoomConversationEngine,
@@ -130,8 +130,8 @@ class RocmConversationEngine(LoomConversationEngine):
                 "messages": prefill_messages,
                 "tools": CONCIERGE_TOOLS,
                 "temperature": 0.1,
-                "max_tokens": 72,
-                "max_completion_tokens": 72,
+                "max_tokens": 36,
+                "max_completion_tokens": 36,
                 "stream": False,
                 "id_slot": self.settings.rocm_llm_slot_id,
                 "cache_prompt": True,
@@ -276,6 +276,7 @@ class RocmConversationEngine(LoomConversationEngine):
             abs(effective_atempo - 1.0) > 1e-3 and "kokoro" not in self.tts_model_id.lower()
         )
         tempo_filter = Pcm24kTempoFilter(effective_atempo) if use_atempo else None
+        silence_trimmer = LeadingSilenceTrimmer()
 
         client = self._get_client()
         carry = bytearray()
@@ -298,16 +299,25 @@ class RocmConversationEngine(LoomConversationEngine):
                     carry.extend(chunk)
                 even_len = len(carry) - (len(carry) % 2)
                 if even_len > 0:
-                    on_tts_pcm24k(bytes(carry[:even_len]), generation_id)
+                    trimmed = silence_trimmer.push(bytes(carry[:even_len]))
                     del carry[:even_len]
+                    if trimmed:
+                        on_tts_pcm24k(trimmed, generation_id)
         if tempo_filter is not None and not is_cancelled():
             flushed = tempo_filter.flush()
             if flushed:
                 carry.extend(flushed)
             even_len = len(carry) - (len(carry) % 2)
             if even_len > 0 and not is_cancelled():
-                on_tts_pcm24k(bytes(carry[:even_len]), generation_id)
+                trimmed = silence_trimmer.push(bytes(carry[:even_len]))
                 del carry[:even_len]
+                if trimmed:
+                    on_tts_pcm24k(trimmed, generation_id)
+        if not is_cancelled():
+            tail = silence_trimmer.flush()
+            even_tail = len(tail) - (len(tail) % 2)
+            if even_tail > 0 and not is_cancelled():
+                on_tts_pcm24k(tail[:even_tail], generation_id)
         return not is_cancelled()
 
     async def _run_single_llm_stream(
@@ -420,7 +430,11 @@ class RocmConversationEngine(LoomConversationEngine):
                     if isinstance(content_piece, str) and content_piece:
                         full_parts.append(content_piece)
                         clause_buf += content_piece
-                        if "{" in clause_buf and "}" in clause_buf:
+                        if ("{" in clause_buf and "}" in clause_buf) or (
+                            "(" in clause_buf
+                            and ")" in clause_buf
+                            and ("notify_occupants" in clause_buf or "end_session" in clause_buf)
+                        ):
                             stripped_tool_buf, early_notif, early_end = (
                                 extract_completed_inline_tool_prefix(
                                     clause_buf,

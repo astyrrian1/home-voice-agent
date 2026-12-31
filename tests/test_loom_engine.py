@@ -157,7 +157,7 @@ def test_parallel_vision_prefill_and_multiturn_x_loom_session_with_tool_call() -
         prefill_headers, prefill_body = seen_chat_requests[0]
         assert prefill_headers.get("x-loom-session") == "sess-fedex"
         assert prefill_body["chat_template_kwargs"] == {"enable_thinking": False}
-        assert prefill_body["max_completion_tokens"] == 72
+        assert prefill_body["max_completion_tokens"] == 36
         assert prefill_body.get("tools")
         # System prompt must forbid disclosing occupancy count
         sys_text = prefill_body["messages"][0]["content"]

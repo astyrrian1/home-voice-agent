@@ -156,3 +156,65 @@ class Pcm24kTempoFilter:
         self._carry.clear()
         self._graph.push(None)
         return self._drain(self._av, self._graph)
+
+
+class LeadingSilenceTrimmer:
+    """Trim leading digital silence from streaming 24 kHz PCM while preserving consonant onset."""
+
+    def __init__(
+        self,
+        *,
+        frame_bytes: int = FRAME_BYTES_24K,
+        rms_threshold: float = 24.0,
+        lookback_frames: int = 1,
+        max_trim_frames: int = 15,
+    ) -> None:
+        self._frame_bytes = max(2, int(frame_bytes) - (int(frame_bytes) % 2))
+        self._rms_threshold = max(0.0, float(rms_threshold))
+        self._lookback_frames = max(0, int(lookback_frames))
+        self._max_trim_frames = max(0, int(max_trim_frames))
+        self._buf = bytearray()
+        self._held: list[bytes] = []
+        self._passthrough = self._max_trim_frames == 0
+
+    def push(self, pcm: bytes) -> bytes:
+        if not pcm:
+            return b""
+        if self._passthrough:
+            return pcm
+        self._buf.extend(pcm)
+        while len(self._buf) >= self._frame_bytes:
+            frame = bytes(self._buf[: self._frame_bytes])
+            del self._buf[: self._frame_bytes]
+            if pcm16_rms(frame) >= self._rms_threshold:
+                self._passthrough = True
+                tail = (
+                    self._held[-self._lookback_frames :]
+                    if self._lookback_frames > 0
+                    else []
+                )
+                self._held.clear()
+                rem = bytes(self._buf)
+                self._buf.clear()
+                return b"".join([*tail, frame, rem])
+            self._held.append(frame)
+            if len(self._held) > self._max_trim_frames:
+                # Cap trimmed silence so long leading pauses cannot starve subsequent chunks
+                self._passthrough = True
+                emit = self._held[-1]
+                self._held.clear()
+                rem = bytes(self._buf)
+                self._buf.clear()
+                return emit + rem
+        return b""
+
+    def flush(self) -> bytes:
+        if self._passthrough:
+            return b""
+        # Stream ended without exceeding threshold (e.g. quiet clip or tiny mock PCM):
+        # emit all buffered audio untouched so nothing is lost.
+        out = b"".join(self._held) + bytes(self._buf)
+        self._held.clear()
+        self._buf.clear()
+        self._passthrough = True
+        return out

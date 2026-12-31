@@ -29,10 +29,10 @@ _GEMMA4_TOOL_CALL_RE = re.compile(
     r"(?:`{0,3}\s*)?(?:<\|tool_call\|?>\s*)?(?:call:)?\b(notify_occupants|end_session|stay_silent)\s*\{(.*?)\}(?:\s*<\|?tool_call\|>)?(?:\s*`{0,3})?",
     re.DOTALL,
 )
-_PYTHONIC_TOOL_CALL_RE = re.compile(
-    r"(?:`{0,3}\s*)?\b(notify_occupants|end_session|stay_silent)\s*\((.*?)\)(?:\s*`{0,3})?",
-    re.DOTALL,
+_PYTHONIC_TOOL_START_RE = re.compile(
+    r"(?:`{0,3}\s*)?\b(notify_occupants|end_session|stay_silent)\s*\(",
 )
+_TRAILING_BACKTICKS_RE = re.compile(r"\s*`{0,3}")
 _BARE_TOOL_NAME_RE = re.compile(r"\b(?:stay_silent|end_session|notify_occupants)\b")
 _INLINE_TONE_TAG_RE = re.compile(
     r"\[\s*tone\s*:\s*((?:[^\[\]]|\[[^\[\]]*\])*?)\s*\]",
@@ -55,9 +55,23 @@ _INLINE_TOOL_MARKERS = (
     "call:",
 )
 _VERBAL_NOTIFY_CLAIM_RE = re.compile(
+    r"(?:"
     r"\b(?:i\s+am|i'm|i\s+have|i've|i\s+just|i\s+will|i'll)\s+"
+    r"(?:going\s+to\s+)?"
+    r"(?:"
     r"(?:notifying|notified|notify|alerting|alerted|alert|letting|let)\s+"
-    r"(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?)\b",
+    r"(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?)"
+    r"|(?:letting|let)\s+(?:them|everyone(?:\s+inside)?)\s+know"
+    r"|(?:notifying|notified|notify|alerting|alerted|alert)\s+(?:them|everyone(?:\s+inside)?)"
+    r")"
+    r"|\blet\s+me\s+(?:notify|alert)\s+"
+    r"(?:them|everyone(?:\s+inside)?|(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?))"
+    r"|\blet\s+me\s+let\s+"
+    r"(?:them|everyone(?:\s+inside)?|(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?))\s+know"
+    r"|(?:^|[.,!?;—]\s+)(?:alerting|notifying)\s+"
+    r"(?:them|everyone(?:\s+inside)?|(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?))\s+"
+    r"(?:now|right\s+away|immediately)"
+    r")\b",
     re.IGNORECASE,
 )
 _FENCED_JSON_TOOL_RE = re.compile(
@@ -272,6 +286,12 @@ def _parse_inline_kwargs(arg_src: str) -> dict[str, str]:
                         out[kw.arg] = "true" if kw.value.value else "false"
                     elif isinstance(kw.value.value, str):
                         out[kw.arg] = kw.value.value.strip()
+                elif (
+                    kw.arg
+                    and isinstance(kw.value, ast.Name)
+                    and kw.value.id.lower() in {"true", "false"}
+                ):
+                    out[kw.arg] = kw.value.id.lower()
             if out:
                 return out
     except SyntaxError:
@@ -473,17 +493,104 @@ def _extract_raw_json_tool_objects(
     return "".join(out_parts), notification, end_requested
 
 
+def _find_balanced_paren_end(text: str, open_idx: int) -> int:
+    """Return index right after the matching ')' or -1 if unbalanced/unclosed."""
+    depth = 0
+    in_quote: str | None = None
+    escaped = False
+    for i in range(open_idx, len(text)):
+        ch = text[i]
+        if in_quote is not None:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == in_quote:
+                in_quote = None
+            continue
+        if ch in {'"', "'"}:
+            in_quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+    return -1
+
+
+def _strip_balanced_pythonic_tool_calls(
+    text: str,
+    *,
+    allowed_names: frozenset[str],
+    strict_complete: bool,
+    strip_backticks: bool,
+    fallback_purpose: str,
+) -> tuple[str, OccupantNotification | None, bool, bool]:
+    """Strip balanced Pythonic tool calls (handling nested parens and escaped quotes)."""
+    if "(" not in text or ")" not in text:
+        return text, None, False, False
+    notification: OccupantNotification | None = None
+    end_requested = False
+    cursor = 0
+    parts: list[str] = []
+    for match in _PYTHONIC_TOOL_START_RE.finditer(text):
+        start_idx = match.start()
+        if start_idx < cursor:
+            continue
+        fn_name = match.group(1)
+        if fn_name not in allowed_names:
+            if strict_complete:
+                return text, None, False, False
+            continue
+        open_idx = match.end() - 1
+        end_idx = _find_balanced_paren_end(text, open_idx)
+        if end_idx == -1:
+            if strict_complete:
+                return text, None, False, False
+            continue
+        cut_end = end_idx
+        if strip_backticks:
+            bt = _TRAILING_BACKTICKS_RE.match(text, end_idx)
+            if bt is not None:
+                cut_end = bt.end()
+        arg_src = text[open_idx + 1 : end_idx - 1]
+        kwargs = _parse_inline_kwargs(arg_src)
+        if fn_name == "notify_occupants":
+            built = _build_notification_from_kwargs(kwargs, fallback_purpose=fallback_purpose)
+            if built is not None:
+                notification = built
+        elif fn_name == "end_session":
+            end_requested = True
+        parts.append(text[cursor:start_idx])
+        parts.append(" ")
+        cursor = cut_end
+    if cursor == 0:
+        return text, None, False, False
+    parts.append(text[cursor:])
+    return "".join(parts), notification, end_requested, True
+
+
 def extract_completed_inline_tool_prefix(
     raw_text: str,
     *,
     fallback_purpose: str = "",
 ) -> tuple[str, OccupantNotification | None, bool]:
-    """Strip strictly valid, complete inline JSON tool objects mid-stream without touching partial braces."""
-    if not raw_text or "{" not in raw_text or "}" not in raw_text:
+    """Strip strictly valid, complete inline JSON or Pythonic tool calls mid-stream without touching partial syntax."""
+    if not raw_text:
+        return raw_text, None, False
+    has_json_candidate = "{" in raw_text and "}" in raw_text
+    has_py_candidate = (
+        "(" in raw_text
+        and ")" in raw_text
+        and ("notify_occupants" in raw_text or "end_session" in raw_text)
+    )
+    if not (has_json_candidate or has_py_candidate):
         return raw_text, None, False
     if has_inline_stay_silent_call(raw_text):
         # Never strip stay_silent mid-stream so run_agent_event keeps first_audio_sec=None and rolls back.
         return raw_text, None, False
+
     unwrapped = _FENCED_JSON_TOOL_RE.sub(r"\1", raw_text).replace('<|"|>', '"')
     decoder = json.JSONDecoder()
     out_parts: list[str] = []
@@ -492,76 +599,90 @@ def extract_completed_inline_tool_prefix(
     cursor = 0
     idx = 0
     n = len(unwrapped)
-    while idx < n:
-        brace_idx = unwrapped.find("{", idx)
-        if brace_idx == -1:
-            break
-        try:
-            parsed, end_idx = decoder.raw_decode(unwrapped, brace_idx)
-        except json.JSONDecodeError:
-            # Never strip or recover incomplete/malformed braces mid-stream.
-            idx = brace_idx + 1
-            continue
-        if not isinstance(parsed, dict):
-            idx = brace_idx + 1
-            continue
-        fn_field = parsed.get("function")
-        if isinstance(fn_field, dict):
-            fn_name = str(fn_field.get("name") or "").strip()
-            nested_args = fn_field.get("arguments")
-        else:
-            fn_name = str(
-                parsed.get("name")
-                or parsed.get("tool")
-                or parsed.get("tool_name")
-                or fn_field
-                or ""
-            ).strip()
-            nested_args = parsed.get("arguments") or parsed.get("parameters")
-        if fn_name == "stay_silent":
-            return raw_text, None, False
-        if fn_name not in {"notify_occupants", "end_session"}:
-            idx = brace_idx + 1
-            continue
-        kwargs: dict[str, str] = {}
-        for k, v in parsed.items():
-            if k in {
-                "name",
-                "tool",
-                "tool_name",
-                "function",
-                "arguments",
-                "parameters",
-                "type",
-                "id",
-            }:
+    if has_json_candidate:
+        while idx < n:
+            brace_idx = unwrapped.find("{", idx)
+            if brace_idx == -1:
+                break
+            try:
+                parsed, end_idx = decoder.raw_decode(unwrapped, brace_idx)
+            except json.JSONDecodeError:
+                # Never strip or recover incomplete/malformed braces mid-stream.
+                idx = brace_idx + 1
                 continue
-            if isinstance(v, bool):
-                kwargs[k.strip()] = "true" if v else "false"
-            elif isinstance(v, str) and v.strip():
-                kwargs[k.strip()] = v.strip()
-        if isinstance(nested_args, dict):
-            for k, v in nested_args.items():
+            if not isinstance(parsed, dict):
+                idx = brace_idx + 1
+                continue
+            fn_field = parsed.get("function")
+            if isinstance(fn_field, dict):
+                fn_name = str(fn_field.get("name") or "").strip()
+                nested_args = fn_field.get("arguments")
+            else:
+                fn_name = str(
+                    parsed.get("name")
+                    or parsed.get("tool")
+                    or parsed.get("tool_name")
+                    or fn_field
+                    or ""
+                ).strip()
+                nested_args = parsed.get("arguments") or parsed.get("parameters")
+            if fn_name == "stay_silent":
+                return raw_text, None, False
+            if fn_name not in {"notify_occupants", "end_session"}:
+                idx = brace_idx + 1
+                continue
+            kwargs: dict[str, str] = {}
+            for k, v in parsed.items():
+                if k in {
+                    "name",
+                    "tool",
+                    "tool_name",
+                    "function",
+                    "arguments",
+                    "parameters",
+                    "type",
+                    "id",
+                }:
+                    continue
                 if isinstance(v, bool):
-                    kwargs[str(k).strip()] = "true" if v else "false"
+                    kwargs[k.strip()] = "true" if v else "false"
                 elif isinstance(v, str) and v.strip():
-                    kwargs[str(k).strip()] = v.strip()
-        elif isinstance(nested_args, str) and nested_args.strip():
-            kwargs.update(_parse_inline_kwargs(nested_args))
-        if fn_name == "notify_occupants":
-            built = _build_notification_from_kwargs(kwargs, fallback_purpose=fallback_purpose)
-            if built is not None:
-                notification = built
-        elif fn_name == "end_session":
-            end_requested = True
-        out_parts.append(unwrapped[cursor:brace_idx])
-        out_parts.append(" ")
-        cursor = end_idx
-        idx = end_idx
-    if cursor == 0:
+                    kwargs[k.strip()] = v.strip()
+            if isinstance(nested_args, dict):
+                for k, v in nested_args.items():
+                    if isinstance(v, bool):
+                        kwargs[str(k).strip()] = "true" if v else "false"
+                    elif isinstance(v, str) and v.strip():
+                        kwargs[str(k).strip()] = v.strip()
+            elif isinstance(nested_args, str) and nested_args.strip():
+                kwargs.update(_parse_inline_kwargs(nested_args))
+            if fn_name == "notify_occupants":
+                built = _build_notification_from_kwargs(kwargs, fallback_purpose=fallback_purpose)
+                if built is not None:
+                    notification = built
+            elif fn_name == "end_session":
+                end_requested = True
+            out_parts.append(unwrapped[cursor:brace_idx])
+            out_parts.append(" ")
+            cursor = end_idx
+            idx = end_idx
+
+    stripped = unwrapped if cursor == 0 else "".join([*out_parts, unwrapped[cursor:]])
+
+    # Also strip strictly complete, balanced Pythonic calls (e.g. notify_occupants(purpose="..."))
+    stripped, py_notif, py_end, py_matched = _strip_balanced_pythonic_tool_calls(
+        stripped,
+        allowed_names=frozenset({"notify_occupants", "end_session"}),
+        strict_complete=True,
+        strip_backticks=True,
+        fallback_purpose=fallback_purpose,
+    )
+    if py_notif is not None:
+        notification = py_notif
+    end_requested = end_requested or py_end
+
+    if cursor == 0 and not py_matched:
         return raw_text, None, False
-    out_parts.append(unwrapped[cursor:])
-    stripped = "".join(out_parts)
     if (
         "{" in stripped
         or "}" in stripped
@@ -603,7 +724,16 @@ def extract_inline_tool_calls(
         notification = json_notif
     end_requested = end_requested or json_end
     stripped = _GEMMA4_TOOL_CALL_RE.sub(_replace, stripped)
-    stripped = _PYTHONIC_TOOL_CALL_RE.sub(_replace, stripped)
+    stripped, py_notif, py_end, _ = _strip_balanced_pythonic_tool_calls(
+        stripped,
+        allowed_names=frozenset({"notify_occupants", "end_session", "stay_silent"}),
+        strict_complete=False,
+        strip_backticks=True,
+        fallback_purpose=fallback_purpose,
+    )
+    if py_notif is not None:
+        notification = py_notif
+    end_requested = end_requested or py_end
     stripped = " ".join(_strip_control_tokens(stripped).split()).strip()
     return stripped, notification, end_requested
 

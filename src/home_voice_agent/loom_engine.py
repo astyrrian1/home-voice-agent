@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx
 
-from .dsp import Pcm24kTempoFilter
+from .dsp import LeadingSilenceTrimmer, Pcm24kTempoFilter
 from .loom_lock import LoomLockfile
 from .loom_text import (
     MAX_TTS_CHARS,
@@ -177,7 +177,13 @@ def _rollback_barge_in(
         # Never roll back across a side-effecting tool boundary: keep [user, assistant(tool_calls), tool]
         # committed and close the trailing role='tool' with a minimal placeholder.
         ctx.loom_checkpoint = pre_ckpt
-        if ctx.messages and ctx.messages[-1].get("role") == "tool":
+        if ctx.messages and (
+            ctx.messages[-1].get("role") == "tool"
+            or (
+                ctx.messages[-1].get("role") == "user"
+                and str(ctx.messages[-1].get("content") or "").startswith("[Tool result:")
+            )
+        ):
             ctx.messages.append({"role": "assistant", "content": "[notified; reply interrupted]"})
         ctx.interrupted_user_text = ""
         ctx.interrupted_assistant_note = (
@@ -926,7 +932,7 @@ class LoomConversationEngine:
                 "messages": prefill_messages,
                 "tools": CONCIERGE_TOOLS,
                 "temperature": 0.0,
-                "max_completion_tokens": 72,
+                "max_completion_tokens": 36,
                 "stream": False,
                 **self._extra_llm_body(),
             },
@@ -1048,6 +1054,7 @@ class LoomConversationEngine:
             abs(effective_atempo - 1.0) > 1e-3 and "kokoro" not in self._tts_model_name.lower()
         )
         tempo_filter = Pcm24kTempoFilter(effective_atempo) if use_atempo else None
+        silence_trimmer = LeadingSilenceTrimmer()
 
         client = self._get_client()
         carry = bytearray()
@@ -1070,16 +1077,25 @@ class LoomConversationEngine:
                     carry.extend(chunk)
                 even_len = len(carry) - (len(carry) % 2)
                 if even_len > 0:
-                    on_tts_pcm24k(bytes(carry[:even_len]), generation_id)
+                    trimmed = silence_trimmer.push(bytes(carry[:even_len]))
                     del carry[:even_len]
+                    if trimmed:
+                        on_tts_pcm24k(trimmed, generation_id)
         if tempo_filter is not None and not is_cancelled():
             flushed = tempo_filter.flush()
             if flushed:
                 carry.extend(flushed)
             even_len = len(carry) - (len(carry) % 2)
             if even_len > 0 and not is_cancelled():
-                on_tts_pcm24k(bytes(carry[:even_len]), generation_id)
+                trimmed = silence_trimmer.push(bytes(carry[:even_len]))
                 del carry[:even_len]
+                if trimmed:
+                    on_tts_pcm24k(trimmed, generation_id)
+        if not is_cancelled():
+            tail = silence_trimmer.flush()
+            even_tail = len(tail) - (len(tail) % 2)
+            if even_tail > 0 and not is_cancelled():
+                on_tts_pcm24k(tail[:even_tail], generation_id)
         return not is_cancelled()
 
     async def run_visitor_turn(
@@ -1314,7 +1330,11 @@ class LoomConversationEngine:
                     if isinstance(content_piece, str) and content_piece:
                         full_parts.append(content_piece)
                         clause_buf += content_piece
-                        if "{" in clause_buf and "}" in clause_buf:
+                        if ("{" in clause_buf and "}" in clause_buf) or (
+                            "(" in clause_buf
+                            and ")" in clause_buf
+                            and ("notify_occupants" in clause_buf or "end_session" in clause_buf)
+                        ):
                             stripped_tool_buf, early_notif, early_end = (
                                 extract_completed_inline_tool_prefix(
                                     clause_buf,
@@ -1448,11 +1468,11 @@ class LoomConversationEngine:
                 notif is not None
                 and not dispatched_in_turn
                 and not ctx.notified_occupants
-                and on_notification is not None
                 and not is_cancelled()
             ):
                 dispatched_in_turn = True
-                on_notification(notif)
+                if on_notification is not None:
+                    on_notification(notif)
                 ctx.notified_occupants = True
 
         early_inline_state: dict[str, Any] = {"notif": None, "end": False}
@@ -1585,42 +1605,91 @@ class LoomConversationEngine:
             inline_notif=inline_notif,
             inline_end=inline_end,
         )
-        if used_inline:
+        preserve_inline_kv = bool(used_inline and not pre_turn_checkpoint)
+        if used_inline and not preserve_inline_kv:
             ctx.loom_checkpoint = pre_turn_checkpoint
-        if structured_calls and not reply_text and not is_cancelled():
+        needs_native_preamble_step2 = bool(
+            structured_calls
+            and not used_inline
+            and reply_text
+            and len(reply_text) <= 28
+            and not end_requested
+            and not (notification is not None and notification.urgent)
+        )
+        step1_preamble = reply_text if needs_native_preamble_step2 else ""
+        step2_only_reply = ""
+        if structured_calls and (not reply_text or needs_native_preamble_step2) and not is_cancelled():
             pre_step2_messages = list(ctx.messages)
             pre_step2_ckpt = ctx.loom_checkpoint
-            ctx.messages.append(
-                {"role": "assistant", "content": None, "tool_calls": structured_calls}
-            )
-            for tc in structured_calls:
-                fn_name = tc["function"]["name"]
-                if fn_name == "notify_occupants":
-                    is_urgent = notification is not None and notification.urgent
-                    tool_payload: dict[str, Any] = {
-                        "ok": True,
-                        "status": (
+            if preserve_inline_kv and raw_reply_text.strip():
+                # Prefix-cache mode (no X-Loom-Checkpoint): keep Step-1 assistant tokens verbatim
+                # so loom-serve reuses ~99% of KV cache instead of re-prefilling the prompt + image.
+                statuses: list[str] = []
+                for tc in structured_calls:
+                    fn_name = tc["function"]["name"]
+                    if fn_name == "notify_occupants":
+                        is_urgent = notification is not None and notification.urgent
+                        mode = "urgent_standby" if is_urgent else "post_notify_smalltalk"
+                        st = (
                             "already_notified_earlier"
                             if was_already_notified
                             else "household_notified"
-                        ),
-                        "mode": "urgent_standby" if is_urgent else "post_notify_smalltalk",
-                        "note": (
+                        )
+                        note = (
                             "Household urgently alerted. Acknowledge briefly and calmly; do NOT make light small talk."
                             if is_urgent
                             else catalog.post_notify_tool_note
-                        ),
-                    }
-                else:
-                    tool_payload = {"ok": True, "status": "ending_session"}
+                        )
+                        statuses.append(f"{fn_name}: ok ({st}, mode={mode}). {note}")
+                    else:
+                        statuses.append(f"{fn_name}: ok (ending_session).")
+                ctx.messages.append({"role": "assistant", "content": raw_reply_text})
                 ctx.messages.append(
                     {
-                        "role": "tool",
-                        "tool_call_id": tc["id"],
-                        "name": fn_name,
-                        "content": json.dumps(tool_payload),
+                        "role": "user",
+                        "content": (
+                            "[Tool result: "
+                            + " ".join(statuses)
+                            + " Reply aloud naturally in plain English with no JSON or tool names.]"
+                        ),
                     }
                 )
+            else:
+                ctx.messages.append(
+                    {
+                        "role": "assistant",
+                        "content": step1_preamble or None,
+                        "tool_calls": structured_calls,
+                    }
+                )
+                for tc in structured_calls:
+                    fn_name = tc["function"]["name"]
+                    if fn_name == "notify_occupants":
+                        is_urgent = notification is not None and notification.urgent
+                        tool_payload: dict[str, Any] = {
+                            "ok": True,
+                            "status": (
+                                "already_notified_earlier"
+                                if was_already_notified
+                                else "household_notified"
+                            ),
+                            "mode": "urgent_standby" if is_urgent else "post_notify_smalltalk",
+                            "note": (
+                                "Household urgently alerted. Acknowledge briefly and calmly; do NOT make light small talk."
+                                if is_urgent
+                                else catalog.post_notify_tool_note
+                            ),
+                        }
+                    else:
+                        tool_payload = {"ok": True, "status": "ending_session"}
+                    ctx.messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tc["id"],
+                            "name": fn_name,
+                            "content": json.dumps(tool_payload),
+                        }
+                    )
             tb_state["entered"] = True
             tb_state["ckpt"] = pre_step2_ckpt
             step2_succeeded = False
@@ -1705,7 +1774,10 @@ class LoomConversationEngine:
                     notification = extra_notif
                     _maybe_fire_notification(notification)
                 end_requested = end_requested or s2_struct_end or s2_inline_end or s2_trail_end
-                reply_text = step2_reply
+                step2_only_reply = step2_reply
+                reply_text = (
+                    f"{step1_preamble} {step2_reply}".strip() if step1_preamble else step2_reply
+                )
                 if step2_trailing and not is_cancelled():
                     voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
                         ctx, tone_state["cue"]
@@ -1784,15 +1856,16 @@ class LoomConversationEngine:
             reply_text = ""
         elif reply_text:
             if (
-                used_inline
-                and inline_notif is not None
+                not tb_state["entered"]
+                and structured_calls
+                and not preserve_inline_kv
                 and not any(
                     m.get("role") == "tool" and m.get("name") == "notify_occupants"
                     for m in ctx.messages
                 )
             ):
-                # Record the completed inline notify tool boundary so follow-up turns know
-                # the household has already been alerted and never re-notify on small talk.
+                # Record the structured notify tool boundary (inline checkpoint mode OR native
+                # speak-first reply that skipped Step 2) so Turn 2 keeps KV and tool state intact.
                 notify_calls = [
                     tc for tc in structured_calls if tc["function"]["name"] == "notify_occupants"
                 ]
@@ -1801,6 +1874,7 @@ class LoomConversationEngine:
                         {"role": "assistant", "content": None, "tool_calls": notify_calls}
                     )
                     for tc in notify_calls:
+                        is_urgent = notification is not None and notification.urgent
                         ctx.messages.append(
                             {
                                 "role": "tool",
@@ -1816,14 +1890,21 @@ class LoomConversationEngine:
                                         ),
                                         "mode": (
                                             "urgent_standby"
-                                            if inline_notif.urgent
+                                            if is_urgent
                                             else "post_notify_smalltalk"
                                         ),
                                     }
                                 ),
                             }
                         )
-            ctx.messages.append({"role": "assistant", "content": reply_text})
+            if preserve_inline_kv and not tb_state["entered"] and raw_reply_text.strip():
+                # Keep exact assistant tokens from Step 1 so the next turn hits ~99% KV cache.
+                ctx.messages.append({"role": "assistant", "content": raw_reply_text})
+            elif tb_state["entered"] and step1_preamble:
+                # step1_preamble is already stored on the Step-1 assistant tool_calls message.
+                ctx.messages.append({"role": "assistant", "content": step2_only_reply or reply_text})
+            else:
+                ctx.messages.append({"role": "assistant", "content": reply_text})
         else:
             ctx.messages.append({"role": "assistant", "content": "[notified]"})
             substituted_synthetic_reply = True

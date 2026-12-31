@@ -27,7 +27,11 @@ from .loom_engine import (
     compute_adaptive_tts_hold,
     sanitize_tts_text,
 )
-from .loom_text import resolve_tts_tone_routing, sanitize_tts_instructions
+from .loom_text import (
+    QWEN_BLOCK2_GATE_FRAMES,
+    resolve_tts_tone_routing,
+    sanitize_tts_instructions,
+)
 from .metrics import AgentMetrics
 from .observability import EventBus
 from .ports import HomePlatform, MediaTransport, VoiceEngine
@@ -1275,7 +1279,11 @@ class DoorbellOrchestrator:
             burst_preroll_frames=(
                 self.settings.output_burst_preroll_frames if live_backchannel else 0
             ),
-            jitter_buffer_frames=33 if live_backchannel else 0,
+            jitter_buffer_frames=(
+                QWEN_BLOCK2_GATE_FRAMES
+                if (live_backchannel and self._effective_tts_cushion_scale() > 0.0)
+                else 0
+            ),
             wait_for_talk_ready=live_backchannel,
             aec_render_lead_ms=(zone.aec_render_lead_ms if live_backchannel else 0),
             on_speech_frame_rendered=lambda rms: barge_in.set_echo_window_active(

@@ -623,7 +623,10 @@ def test_tool_call_with_null_content_speaks_confirmation_and_short_reply_uses_si
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/chat/completions":
             body = httpx.Response(200, content=request.content).json()
-            if body["messages"][-1].get("role") == "tool":
+            last_msg = body["messages"][-1]
+            if last_msg.get("role") == "tool" or str(last_msg.get("content") or "").startswith(
+                "[Tool result:"
+            ):
                 sse = (
                     b'data: {"choices":[{"delta":{"content":"Thanks Alex, I have let the household know about your FedEx delivery."}}]}\n\n'
                     b"data: [DONE]\n\n"
@@ -1103,7 +1106,10 @@ def test_live_library_round5_inline_tool_strip_adaptive_cushion_and_noise_barge_
     def _handler(req: httpx.Request) -> httpx.Response:
         if req.url.path == "/v1/chat/completions":
             body = httpx.Response(200, content=req.content).json()
-            if body["messages"][-1].get("role") == "tool":
+            last_msg = body["messages"][-1]
+            if last_msg.get("role") == "tool" or str(last_msg.get("content") or "").startswith(
+                "[Tool result:"
+            ):
                 sse = (
                     b'data: {"choices":[{"delta":{"content":"I have let the household know you are here testing the system."}}]}\n\n'
                     b"data: [DONE]\n\n"
