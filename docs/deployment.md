@@ -12,11 +12,11 @@ This guide walks through deploying `home-voice-agent` on an AMD Strix Halo host 
 
 #### Primary Backend: HRX Loom (`INFERENCE_BACKEND=loom`, default)
 The agent verifies three pinned model slots matching [`locks/loom-models.json`](../locks/loom-models.json):
-- **`127.0.0.1:13320`** (`LOOM_SPEECH_URL`):
+- **`127.0.0.1:13320`** (`LOOM_SPEECH_URL`, see [`systemd/halo-loom-serve.service`](../systemd/halo-loom-serve.service), tuned with `--device=amdgpu://0?completion_spin_ns=2000000`):
   - `ibm-granite/granite-speech-5.0-470m-turboctc` (`recognition`)
-  - `Qwen/Qwen3-TTS-12Hz-0.6B` (`speech`, or `Qwen/Qwen3-TTS-12Hz-1.7B`)
-- **`127.0.0.1:13321`** (`LOOM_LLM_URL`, see [`systemd/halo-loom-llm.service`](../systemd/halo-loom-llm.service)):
-  - `google/gemma-4-E4B-it` (`text` + vision encoder)
+  - `Qwen/Qwen3-TTS-12Hz-1.7B` (`speech`, recommended preset **`base-q4-c16-p4`** — Q4 Talker + FP16 Code2Wav + Q4 Code Predictor 5L; or `Qwen/Qwen3-TTS-12Hz-0.6B`)
+- **`127.0.0.1:13321`** (`LOOM_LLM_URL`, see [`systemd/halo-loom-llm.service`](../systemd/halo-loom-llm.service), tuned with `--device=amdgpu://0?completion_spin_ns=1000000` and `--workers=8`):
+  - `google/gemma-4-E4B-it` (`text` + vision encoder; optional native audio via `gemma-4-E4B-it-audio` + `hrx-system` `feat/text-input-audio` with `LOOM_AUDIO_INPUT_ENABLED=true` and `LOOM_AUDIO_TRIM_SILENCE=true`)
 - *(Optional, recommended for lowest latency)* **`127.0.0.1:13323`** (`LOOM_TTS_URL` running `kokoro-tts-loom`):
   - `hexgrad/Kokoro-82M` (`~89 ms` / `31–34× RT` packed BF16 on `gfx1151`), configurable with `LOOM_TTS_MODEL`, `LOOM_TTS_VOICE`, `LOOM_TTS_SPEED`, and `LOOM_TTS_PRONUNCIATIONS` (JSON map of word → IPA overrides).
 

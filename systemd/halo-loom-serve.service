@@ -1,12 +1,12 @@
 [Unit]
-Description=Halo Loom Sidecar Speech Server (Qwen3-TTS-0.6B + Granite-470M-TurboCTC)
+Description=Halo Loom Sidecar Speech Server (Qwen3-TTS-1.7B + Granite-470M-TurboCTC)
 After=network-online.target
 
 [Service]
 Type=simple
 WorkingDirectory=%h/halo-loom
 ExecStart=%h/halo-loom/.venv/bin/loom-serve \
-  --device=amdgpu \
+  --device=amdgpu://0?completion_spin_ns=2000000 \
   --pool_backing=fixed \
   --workers=8 \
   --listen=127.0.0.1:13320 \

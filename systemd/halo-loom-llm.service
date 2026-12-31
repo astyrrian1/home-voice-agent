@@ -1,14 +1,17 @@
 [Unit]
-Description=Halo Loom Multimodal Concierge LLM Server (Gemma-4-E4B-it + Speculative Drafter)
+Description=Halo Loom Multimodal Concierge LLM Server (Gemma-4-E4B-it Vision+Audio + Speculative Drafter)
 After=network-online.target
 
 [Service]
 Type=simple
 WorkingDirectory=%h/halo-loom
+# Note: when using OpenAI input_audio from hrx-system feat/text-input-audio,
+# point ExecStart to %h/halo-loom/bin/loom-serve-audio and --model to
+# %h/halo-loom/models/gemma-4-E4B-it-audio/model.json.
 ExecStart=%h/halo-loom/.venv/bin/loom-serve \
-  --device=amdgpu \
+  --device=amdgpu://0?completion_spin_ns=1000000 \
   --pool_backing=fixed \
-  --workers=4 \
+  --workers=8 \
   --listen=127.0.0.1:13321 \
   --model=%h/halo-loom/models/gemma-4-E4B-it/model.json \
   --preset=concierge
