@@ -33,8 +33,10 @@ from .media_transports import build_zone_transport
 from .metrics import AgentMetrics
 from .mqtt_events import MqttEventPublisher
 from .observability import EventBus, _scrub_string
+from .omni_engine import LoomOmniEngine
 from .orchestrator import DoorbellOrchestrator
 from .ports import CONTEXT_KEY_PATTERN, HomePlatform, MediaTransport, VoiceEngine
+from .realtime_engine import LoomRealtimeDuplexEngine
 from .rocm_engine import RocmConversationEngine
 from .rocm_lock import RocmProvenanceError, load_rocm_lock, verify_live_rocm_models
 from .settings import Settings
@@ -689,29 +691,20 @@ def create_app(
                 http_transport=http_transport,
             )
         elif cfg.inference_backend == "loom_omni":
-            if cfg.loom_omni_audio_output_enabled:
-                LOGGER.warning(
-                    "loom_omni native audio output awaits Phase 4 Talker adapter; "
-                    "using hybrid Thinker + external TTS streaming on %s",
-                    cfg.loom_omni_url,
-                )
-            omni_cfg = cfg.model_copy(
-                update={
-                    "loom_llm_url": cfg.loom_omni_url,
-                    "loom_audio_input_enabled": True,
-                }
-            )
             loom_lock = load_loom_lock(cfg.loom_lock_path)
-            engine = LoomConversationEngine(
-                settings=omni_cfg,
+            engine = LoomOmniEngine(
+                settings=cfg,
                 lock=loom_lock,
                 metrics=metrics,
                 http_transport=http_transport,
             )
         elif cfg.inference_backend == "loom_realtime":
-            raise NotImplementedError(
-                "INFERENCE_BACKEND=loom_realtime requires the Phase 4 WebSocket /v1/realtime "
-                "duplex adapter (pending Haru-4B card integration)."
+            loom_lock = load_loom_lock(cfg.loom_lock_path)
+            engine = LoomRealtimeDuplexEngine(
+                settings=cfg,
+                lock=loom_lock,
+                metrics=metrics,
+                http_transport=http_transport,
             )
         else:
             loom_lock = load_loom_lock(cfg.loom_lock_path)
