@@ -1314,7 +1314,7 @@ def test_visitor_summary_push_uses_high_importance_channel_and_distinct_notify_t
         assert normal_data.get("alert_once") is not True
 
         urgent_data = posted[1][1]["data"]
-        assert urgent_data["tag"] == "doorbell_ai_sess-push-2_notify"
+        assert urgent_data["tag"] == "doorbell_ai_sess-push-2_urgent"
         assert urgent_data["channel"] == "Doorbell Urgent"
         assert urgent_data.get("alert_once") is not True
 

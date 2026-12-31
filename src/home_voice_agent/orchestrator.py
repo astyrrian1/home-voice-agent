@@ -1564,13 +1564,20 @@ class DoorbellOrchestrator:
         session: _ActiveDoorSession,
         notification: OccupantNotification,
     ) -> None:
+        already_dispatched = (
+            session.context.notified_urgent
+            if notification.urgent
+            else session.context.notified_occupants
+        )
         if (
-            session.context.notified_occupants
+            already_dispatched
             or self._active is not session
             or not self._can_continue_session_for_zone(session.zone)
         ):
             return
         session.context.notified_occupants = True
+        if notification.urgent:
+            session.context.notified_urgent = True
         session.last_activity_at = time.monotonic()
         session.last_visitor_summary = notification.format_summary()
         if notification.urgent:
@@ -1601,10 +1608,11 @@ class DoorbellOrchestrator:
             data=notif_data,
         )
         LOGGER.info(
-            "Dispatching household notification on %s (visitor=%s, purpose=%s, home_count=%d)",
+            "Dispatching household notification on %s (visitor=%s, purpose=%s, urgent=%s, home_count=%d)",
             session.session_id,
             self._format_log_text(notification.visitor_name),
             self._format_log_text(notification.purpose),
+            notification.urgent,
             self.ha.occupants_home_count,
         )
         self._spawn_bg_task(

@@ -789,7 +789,12 @@ class HomeAssistantBridge:
                 tag = str(data.get("tag") or "").strip()
                 if not tag.startswith("doorbell_ai_") or not reply_text:
                     return
-                session_id = tag.removeprefix("doorbell_ai_").removesuffix("_notify").strip()
+                session_id = (
+                    tag.removeprefix("doorbell_ai_")
+                    .removesuffix("_notify")
+                    .removesuffix("_urgent")
+                    .strip()
+                )
                 if not session_id:
                     return
                 self._schedule_callback(
@@ -932,6 +937,7 @@ class HomeAssistantBridge:
             clear_tags = [f"doorbell_ai_{session_id}"]
             if session_id in self._notified_alert_sessions:
                 clear_tags.append(f"doorbell_ai_{session_id}_notify")
+                clear_tags.append(f"doorbell_ai_{session_id}_urgent")
             if session_id in self._snapshot_pinned_sessions:
                 clear_tags.append(f"doorbell_ai_{session_id}_snap")
             await asyncio.gather(
@@ -1127,7 +1133,7 @@ class HomeAssistantBridge:
             "message": mobile_msg,
             "data": self._mobile_notify_data(
                 session_id,
-                tag_suffix="_notify",
+                tag_suffix="_urgent" if notification.urgent else "_notify",
                 alert_once=False,
                 channel=alert_channel,
                 actions=self._action_buttons(session_id),

@@ -123,6 +123,7 @@ class LoomSessionContext:
     interrupted_assistant_note: str = ""
     interrupted_user_text: str = ""
     notified_occupants: bool = False
+    notified_urgent: bool = False
     standby_snapshot_refreshed: bool = False
     standby_checkin_sent: bool = False
     messages: list[dict[str, Any]] = field(default_factory=list)
@@ -1190,6 +1191,7 @@ class LoomConversationEngine:
         prior_interrupted_note = ctx.interrupted_assistant_note
         prior_interrupted_user = ctx.interrupted_user_text
         prior_notified_occupants = ctx.notified_occupants
+        prior_notified_urgent = ctx.notified_urgent
         user_turn_content = transcript
         if ctx.pending_camera_note:
             user_turn_content = (
@@ -1276,6 +1278,7 @@ class LoomConversationEngine:
                     or spoken_clauses
                     or bool(tool_boundary_state["entered"])
                     or ctx.notified_occupants != prior_notified_occupants
+                    or ctx.notified_urgent != prior_notified_urgent
                 ):
                     raise
                 LOGGER.warning(
@@ -1381,116 +1384,141 @@ class LoomConversationEngine:
         tts_task: asyncio.Task[bool] = asyncio.create_task(_tts_consumer())
         aborted = False
         stream_completed = False
+        req_headers = dict(headers)
+        req_body = {
+            "model": self.llm_model_id,
+            "messages": ctx.messages,
+            "tools": CONCIERGE_TOOLS,
+            "temperature": 0.3,
+            "max_completion_tokens": 140,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+            **self._extra_llm_body(),
+        }
         try:
-            async with client.stream(
-                "POST",
-                f"{self._llm_base_url}/v1/chat/completions",
-                headers=headers,
-                json={
-                    "model": self.llm_model_id,
-                    "messages": ctx.messages,
-                    "tools": CONCIERGE_TOOLS,
-                    "temperature": 0.3,
-                    "max_completion_tokens": 140,
-                    "stream": True,
-                    "stream_options": {"include_usage": True},
-                    **self._extra_llm_body(),
-                },
-            ) as resp:
-                resp.raise_for_status()
-                ckpt = resp.headers.get("x-loom-checkpoint")
-                if ckpt:
-                    ctx.loom_checkpoint = ckpt
-
-                async for raw_line in resp.aiter_lines():
-                    if is_cancelled():
-                        aborted = True
-                        break
-                    line = raw_line.strip()
-                    if not line.startswith("data:"):
+            for attempt in range(2):
+                async with client.stream(
+                    "POST",
+                    f"{self._llm_base_url}/v1/chat/completions",
+                    headers=req_headers,
+                    json=req_body,
+                ) as resp:
+                    has_session_hdr = any(
+                        k.lower() in {"x-loom-session", "x-loom-checkpoint"} for k in req_headers
+                    )
+                    if (
+                        resp.status_code == 409
+                        and attempt == 0
+                        and has_session_hdr
+                        and not is_cancelled()
+                    ):
+                        LOGGER.warning(
+                            "LLM returned HTTP 409 on %s; clearing checkpoint and retrying once without session headers.",
+                            ctx.session_id,
+                        )
+                        ctx.loom_checkpoint = ""
+                        req_headers = {
+                            k: v
+                            for k, v in req_headers.items()
+                            if k.lower() not in {"x-loom-session", "x-loom-checkpoint"}
+                        }
+                        await asyncio.sleep(0.2)
                         continue
-                    data_str = line[5:].strip()
-                    if not data_str or data_str == "[DONE]":
-                        continue
-                    try:
-                        event = json.loads(data_str)
-                    except json.JSONDecodeError:
-                        continue
-                    if isinstance(event, dict):
-                        if "session" in event and isinstance(event.get("position"), int):
-                            kv_attached_tokens = int(event["position"])
-                        usage_obj = event.get("usage")
-                        if isinstance(usage_obj, dict):
-                            ptd = usage_obj.get("prompt_tokens_details")
-                            if isinstance(ptd, dict) and isinstance(ptd.get("cached_tokens"), int):
-                                kv_attached_tokens = int(ptd["cached_tokens"])
-                        timings_obj = event.get("timings")
-                        if isinstance(timings_obj, dict) and isinstance(
-                            timings_obj.get("cache_n"), int
-                        ):
-                            kv_attached_tokens = int(timings_obj["cache_n"])
+                    resp.raise_for_status()
+                    ckpt = resp.headers.get("x-loom-checkpoint")
+                    if ckpt:
+                        ctx.loom_checkpoint = ckpt
 
-                    choices = event.get("choices") or []
-                    if not choices:
-                        continue
-                    delta = choices[0].get("delta") or {}
-                    if ttft_sec is None and (delta.get("content") or delta.get("tool_calls")):
-                        ttft_sec = time.perf_counter() - llm_t0
-                        if self.metrics is not None:
-                            self.metrics.observe_llm_ttft(ttft_sec)
-
-                    content_piece = delta.get("content")
-                    if isinstance(content_piece, str) and content_piece:
-                        full_parts.append(content_piece)
-                        clause_buf += content_piece
-                        if ("{" in clause_buf and "}" in clause_buf) or (
-                            "(" in clause_buf
-                            and ")" in clause_buf
-                            and ("notify_occupants" in clause_buf or "end_session" in clause_buf)
-                        ):
-                            stripped_tool_buf, early_notif, early_end = (
-                                extract_completed_inline_tool_prefix(
-                                    clause_buf,
-                                    fallback_purpose=fallback_purpose,
-                                )
-                            )
-                            if (early_notif is not None or early_end) and on_inline_tool is not None:
-                                on_inline_tool(early_notif, early_end)
-                            if stripped_tool_buf != clause_buf:
-                                clause_buf = stripped_tool_buf
-                        if "[" in clause_buf and "]" in clause_buf:
-                            raw_had_trailing_ws = clause_buf[-1:].isspace()
-                            stripped_buf, found_cue = extract_inline_tone_cue(clause_buf)
-                            if found_cue and not active_tone["cue"]:
-                                active_tone["cue"] = found_cue
-                            if stripped_buf != clause_buf:
-                                clause_buf = (
-                                    f"{stripped_buf} "
-                                    if (stripped_buf and raw_had_trailing_ws)
-                                    else stripped_buf
-                                )
-                        while True:
-                            clause, clause_buf = extract_ready_clause(
-                                clause_buf,
-                                is_first_clause=not emitted_any_clause,
-                            )
-                            if clause is None:
-                                break
-                            emitted_any_clause = True
-                            tts_queue.put_nowait(clause)
-
-                    for tc in delta.get("tool_calls") or []:
-                        if not isinstance(tc, dict):
+                    async for raw_line in resp.aiter_lines():
+                        if is_cancelled():
+                            aborted = True
+                            break
+                        line = raw_line.strip()
+                        if not line.startswith("data:"):
                             continue
-                        idx = int(tc.get("index", 0))
-                        fn = tc.get("function") or {}
-                        slot = tool_accum.setdefault(idx, {"id": "", "name": "", "arguments": ""})
-                        if tc.get("id"):
-                            slot["id"] = str(tc["id"])
-                        if fn.get("name"):
-                            slot["name"] += str(fn["name"])
-                        if fn.get("arguments"):
-                            slot["arguments"] += str(fn["arguments"])
+                        data_str = line[5:].strip()
+                        if not data_str or data_str == "[DONE]":
+                            continue
+                        try:
+                            event = json.loads(data_str)
+                        except json.JSONDecodeError:
+                            continue
+                        if isinstance(event, dict):
+                            if "session" in event and isinstance(event.get("position"), int):
+                                kv_attached_tokens = int(event["position"])
+                            usage_obj = event.get("usage")
+                            if isinstance(usage_obj, dict):
+                                ptd = usage_obj.get("prompt_tokens_details")
+                                if isinstance(ptd, dict) and isinstance(ptd.get("cached_tokens"), int):
+                                    kv_attached_tokens = int(ptd["cached_tokens"])
+                            timings_obj = event.get("timings")
+                            if isinstance(timings_obj, dict) and isinstance(
+                                timings_obj.get("cache_n"), int
+                            ):
+                                kv_attached_tokens = int(timings_obj["cache_n"])
+
+                        choices = event.get("choices") or []
+                        if not choices:
+                            continue
+                        delta = choices[0].get("delta") or {}
+                        if ttft_sec is None and (delta.get("content") or delta.get("tool_calls")):
+                            ttft_sec = time.perf_counter() - llm_t0
+                            if self.metrics is not None:
+                                self.metrics.observe_llm_ttft(ttft_sec)
+
+                        content_piece = delta.get("content")
+                        if isinstance(content_piece, str) and content_piece:
+                            full_parts.append(content_piece)
+                            clause_buf += content_piece
+                            if ("{" in clause_buf and "}" in clause_buf) or (
+                                "(" in clause_buf
+                                and ")" in clause_buf
+                                and ("notify_occupants" in clause_buf or "end_session" in clause_buf)
+                            ):
+                                stripped_tool_buf, early_notif, early_end = (
+                                    extract_completed_inline_tool_prefix(
+                                        clause_buf,
+                                        fallback_purpose=fallback_purpose,
+                                    )
+                                )
+                                if (early_notif is not None or early_end) and on_inline_tool is not None:
+                                    on_inline_tool(early_notif, early_end)
+                                if stripped_tool_buf != clause_buf:
+                                    clause_buf = stripped_tool_buf
+                            if "[" in clause_buf and "]" in clause_buf:
+                                raw_had_trailing_ws = clause_buf[-1:].isspace()
+                                stripped_buf, found_cue = extract_inline_tone_cue(clause_buf)
+                                if found_cue and not active_tone["cue"]:
+                                    active_tone["cue"] = found_cue
+                                if stripped_buf != clause_buf:
+                                    clause_buf = (
+                                        f"{stripped_buf} "
+                                        if (stripped_buf and raw_had_trailing_ws)
+                                        else stripped_buf
+                                    )
+                            while True:
+                                clause, clause_buf = extract_ready_clause(
+                                    clause_buf,
+                                    is_first_clause=not emitted_any_clause,
+                                )
+                                if clause is None:
+                                    break
+                                emitted_any_clause = True
+                                tts_queue.put_nowait(clause)
+
+                        for tc in delta.get("tool_calls") or []:
+                            if not isinstance(tc, dict):
+                                continue
+                            idx = int(tc.get("index", 0))
+                            fn = tc.get("function") or {}
+                            slot = tool_accum.setdefault(idx, {"id": "", "name": "", "arguments": ""})
+                            if tc.get("id"):
+                                slot["id"] = str(tc["id"])
+                            if fn.get("name"):
+                                slot["name"] += str(fn["name"])
+                            if fn.get("arguments"):
+                                slot["arguments"] += str(fn["arguments"])
+                    break
             stream_completed = True
         finally:
             if aborted or not stream_completed or is_cancelled():
@@ -1577,16 +1605,16 @@ class LoomConversationEngine:
 
         def _maybe_fire_notification(notif: OccupantNotification | None) -> None:
             nonlocal dispatched_in_turn
-            if (
-                notif is not None
-                and not dispatched_in_turn
-                and not ctx.notified_occupants
-                and not is_cancelled()
-            ):
+            if notif is None or dispatched_in_turn or is_cancelled():
+                return
+            can_notify = (not ctx.notified_occupants) or (notif.urgent and not ctx.notified_urgent)
+            if can_notify:
                 dispatched_in_turn = True
                 if on_notification is not None:
                     on_notification(notif)
                 ctx.notified_occupants = True
+                if notif.urgent:
+                    ctx.notified_urgent = True
 
         early_inline_state: dict[str, Any] = {"notif": None, "end": False}
 
@@ -1939,25 +1967,39 @@ class LoomConversationEngine:
 
         # Verbal-hallucination safety net: if Gemma promises the visitor it is notifying occupants
         # without emitting a tool call (e.g. RLHF filter on an unusual visitor phrase), synthesize a safe alert!
-        if (
-            notification is None
-            and not ctx.notified_occupants
-            and not is_cancelled()
-            and detect_verbal_notification_claim(reply_text)
-        ):
-            safe_purpose = visitor_transcript[:160].strip() or "Unscheduled front-door visitor"
-            LOGGER.warning(
-                "Synthesizing fallback notify_occupants for %s after verbal-only claim: %r",
-                ctx.session_id,
-                reply_text,
-            )
-            notification = OccupantNotification(
-                visitor_name="",
-                affiliation="",
-                purpose=safe_purpose,
-                announcement="Attention: a visitor is waiting at the front door.",
-            )
-            _maybe_fire_notification(notification)
+        if notification is None and not is_cancelled() and detect_verbal_notification_claim(reply_text):
+            if not ctx.notified_occupants:
+                safe_purpose = visitor_transcript[:160].strip() or "Unscheduled front-door visitor"
+                LOGGER.warning(
+                    "Synthesizing fallback notify_occupants for %s after verbal-only claim: %r",
+                    ctx.session_id,
+                    reply_text,
+                )
+                notification = OccupantNotification(
+                    visitor_name="",
+                    affiliation="",
+                    purpose=safe_purpose,
+                    announcement="Attention: a visitor is waiting at the front door.",
+                )
+                _maybe_fire_notification(notification)
+            elif (
+                not ctx.notified_urgent
+                and "alerting them now" in reply_text.lower()
+            ):
+                safe_purpose = visitor_transcript[:160].strip() or "Urgent front-door alert"
+                LOGGER.warning(
+                    "Synthesizing urgent escalation notify_occupants for %s after verbal-only claim: %r",
+                    ctx.session_id,
+                    reply_text,
+                )
+                notification = OccupantNotification(
+                    visitor_name="",
+                    affiliation="",
+                    purpose=safe_purpose,
+                    announcement="Urgent attention needed at the front door.",
+                    urgent=True,
+                )
+                _maybe_fire_notification(notification)
 
         rolled_back = False
         if is_cancelled():
@@ -2112,12 +2154,17 @@ class LoomConversationEngine:
 
         def _maybe_fire_notification(notif: OccupantNotification) -> None:
             nonlocal notified_cb_fired
-            if notified_cb_fired or is_cancelled() or ctx.notified_occupants:
+            if notified_cb_fired or is_cancelled():
+                return
+            can_notify = (not ctx.notified_occupants) or (notif.urgent and not ctx.notified_urgent)
+            if not can_notify:
                 return
             notified_cb_fired = True
             if on_notification is not None:
                 on_notification(notif)
             ctx.notified_occupants = True
+            if notif.urgent:
+                ctx.notified_urgent = True
 
         def _rollback_all() -> None:
             ctx.messages[:] = prior_messages
