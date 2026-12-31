@@ -106,4 +106,4 @@ Branch `perf/codec-f16` in `astyrrian1/qwen3-tts-loom` adds an opt-in sibling pr
 | Concurrent Gemma decode ABBA (`4` slots) | `50.30 tok/s` | **`54.77 tok/s`** | **`+8.9%`** median *(steady-state slots 3/4: `55.07` vs `54.77 tok/s`)* |
 | Concurrent TTS RTF median (ABBA) | `3.11×` | **`4.30×`** | **`+38.1%`** median *(Slot 1 `Q4` had `-1.9 ms` cold jitter; `C16` min `+33.9 ms`)* |
 
-- **Status:** Pushed on `perf/codec-f16` (`e5c4c37`). **Live `:13320` remains on `base-q4`** pending owner sign-off to promote `base-q4-c16`.
+- **Status:** **Promoted to live `:13320`** (`perf/codec-f16` @ `e5c4c37`). Instant one-line rollback: restore `qwen3-tts.json` (`"preset": "base-q4"`) and `render-model-card.py` from `.bak-pre-c16`, then restart `halo-loom-serve.service`. Live smoke verified on both custom voices (`ttfa=70.4 ms / 4.95× RTF` and `ttfa=62.0 ms / 5.08× RTF`, `clip=0`, exact Granite STT round-trip).
