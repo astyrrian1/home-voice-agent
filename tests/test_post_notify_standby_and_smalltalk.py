@@ -1132,3 +1132,75 @@ def test_standby_checkin_consumes_pending_camera_note_and_rolls_back_if_cancelle
             await engine.aclose()
 
     asyncio.run(_run())
+
+
+def test_extract_inline_tool_calls_strips_back_to_back_pythonic_calls() -> None:
+    from home_voice_agent.loom_text import extract_inline_tool_calls
+
+    cases = [
+        'Got it, thank you.\nnotify_occupants(purpose="Package delivery")\nend_session(reason="Routine package drop-off")',
+        'Got it, thank you. notify_occupants(purpose="Package delivery") end_session(reason="Routine package drop-off")',
+        'Got it, thank you. `notify_occupants(purpose="Package delivery")` `end_session(reason="Routine package drop-off")`',
+        'Got it, thank you.\n```\nnotify_occupants(purpose="Package delivery")\nend_session(reason="Routine package drop-off")\n```',
+    ]
+    for raw in cases:
+        reply, notif, end_req = extract_inline_tool_calls(raw, fallback_purpose="fallback")
+        assert reply == "Got it, thank you.", f"Leaked text for {raw!r}: {reply!r}"
+        assert notif is not None
+        assert notif.purpose == "Package delivery"
+        assert end_req is True
+
+
+def test_snapshot_prefer_ha_proxy_ordering_and_fallback() -> None:
+    async def _run() -> None:
+        calls: list[str] = []
+
+        class _FakeHa:
+            async def fetch_camera_snapshot(self) -> bytes | None:
+                calls.append("ha")
+                return ha_result["val"]
+
+        class _FakeBridge:
+            async def fetch_snapshot_jpeg(self) -> bytes | None:
+                calls.append("bridge")
+                return bridge_result["val"]
+
+            async def iter_mic_pcm16_16k(self):
+                if False:
+                    yield b""
+
+        ha_result: dict[str, bytes | None] = {"val": b"ha-jpeg"}
+        bridge_result: dict[str, bytes | None] = {"val": b"bridge-jpeg"}
+
+        for prefer_ha, expected_snap, expected_calls in [
+            (True, b"ha-jpeg", ["ha"]),
+            (False, b"bridge-jpeg", ["bridge"]),
+        ]:
+            calls.clear()
+            cfg = Settings(loom_lock_path=LOCK_PATH, snapshot_prefer_ha_proxy=prefer_ha)
+            bridge = _FakeBridge()
+            orch = DoorbellOrchestrator(
+                settings=cfg,
+                ha=_FakeHa(),  # type: ignore[arg-type]
+                loom=object(),  # type: ignore[arg-type]
+                go2rtc=bridge,  # type: ignore[arg-type]
+            )
+            got = await orch._fetch_session_snapshot_for_zone(bridge, orch.resolve_zone(None))
+            assert got == expected_snap
+            assert calls == expected_calls
+
+        calls.clear()
+        ha_result["val"] = None
+        cfg = Settings(loom_lock_path=LOCK_PATH, snapshot_prefer_ha_proxy=True)
+        bridge = _FakeBridge()
+        orch = DoorbellOrchestrator(
+            settings=cfg,
+            ha=_FakeHa(),  # type: ignore[arg-type]
+            loom=object(),  # type: ignore[arg-type]
+            go2rtc=bridge,  # type: ignore[arg-type]
+        )
+        got = await orch._fetch_session_snapshot_for_zone(bridge, orch.resolve_zone(None))
+        assert got == b"bridge-jpeg"
+        assert calls == ["ha", "bridge"]
+
+    asyncio.run(_run())

@@ -316,6 +316,9 @@ class Settings(BaseSettings):
     snapshot_max_width: int = Field(
         default=1024, ge=0, le=4096, validation_alias="SNAPSHOT_MAX_WIDTH"
     )
+    snapshot_prefer_ha_proxy: bool = Field(
+        default=False, validation_alias="SNAPSHOT_PREFER_HA_PROXY"
+    )
     snapshot_settle_delay_seconds: float = Field(
         default=0.45, ge=0.0, le=2.0, validation_alias="SNAPSHOT_SETTLE_DELAY_SECONDS"
     )

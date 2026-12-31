@@ -705,9 +705,7 @@ class DoorbellOrchestrator:
                     return AnnounceResult(ok=False, zone_id=zone.zone_id, detail="empty_directive")
                 snap: bytes | None = None
                 if include_snapshot:
-                    snap = await bridge.fetch_snapshot_jpeg()
-                    if snap is None and self._uses_default_camera(zone):
-                        snap = await self.ha.fetch_camera_snapshot()
+                    snap = await self._fetch_session_snapshot_for_zone(bridge, zone)
                 spoken_text = await self.loom.generate_styled_announcement(
                     directive=clean_directive,
                     tone=tone,
@@ -1628,6 +1626,19 @@ class DoorbellOrchestrator:
         ):
             session.refresh_task = asyncio.create_task(self._refresh_standby_snapshot(session))
 
+    async def _fetch_session_snapshot_for_zone(
+        self, bridge: MediaTransport, zone: VoiceZoneConfig
+    ) -> bytes | None:
+        if self.settings.snapshot_prefer_ha_proxy and self._uses_default_camera(zone):
+            snap = await self.ha.fetch_camera_snapshot()
+            if snap is not None:
+                return snap
+            return await bridge.fetch_snapshot_jpeg()
+        snap = await bridge.fetch_snapshot_jpeg()
+        if snap is None and self._uses_default_camera(zone):
+            snap = await self.ha.fetch_camera_snapshot()
+        return snap
+
     async def _run_live_vision_greeting(
         self,
         session: _ActiveDoorSession,
@@ -1646,9 +1657,7 @@ class DoorbellOrchestrator:
                 and self.settings.snapshot_settle_delay_seconds > 0.0
             ):
                 await asyncio.sleep(min(0.25, self.settings.snapshot_settle_delay_seconds))
-            snap = await session.bridge.fetch_snapshot_jpeg()
-            if snap is None and self._uses_default_camera(session.zone):
-                snap = await self.ha.fetch_camera_snapshot()
+            snap = await self._fetch_session_snapshot_for_zone(session.bridge, session.zone)
             if is_cancelled():
                 return
             result = await self.loom.run_live_vision_greeting(
@@ -1748,9 +1757,7 @@ class DoorbellOrchestrator:
                 and self.settings.snapshot_settle_delay_seconds > 0.0
             ):
                 await asyncio.sleep(self.settings.snapshot_settle_delay_seconds)
-            snap = await session.bridge.fetch_snapshot_jpeg()
-            if snap is None and self._uses_default_camera(session.zone):
-                snap = await self.ha.fetch_camera_snapshot()
+            snap = await self._fetch_session_snapshot_for_zone(session.bridge, session.zone)
             await self.loom.prefill_session_context(ctx=session.context, snapshot_jpeg=snap)
             elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
             self.event_bus.emit(

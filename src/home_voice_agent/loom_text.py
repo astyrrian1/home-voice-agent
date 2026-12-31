@@ -26,13 +26,13 @@ _PHRASE_BOUNDARY_RE = re.compile(
     re.IGNORECASE,
 )
 _GEMMA4_TOOL_CALL_RE = re.compile(
-    r"(?:`{0,3}\s*)?(?:<\|tool_call\|?>\s*)?(?:call:)?\b(notify_occupants|end_session|stay_silent)\s*\{(.*?)\}(?:\s*<\|?tool_call\|>)?(?:\s*`{0,3})?",
+    r"(?:`{1,3}\s*)?(?:<\|tool_call\|?>\s*)?(?:call:)?\b(notify_occupants|end_session|stay_silent)\s*\{(.*?)\}(?:\s*<\|?tool_call\|>)?(?:\s*`{1,3})?",
     re.DOTALL,
 )
 _PYTHONIC_TOOL_START_RE = re.compile(
-    r"(?:`{0,3}\s*)?\b(notify_occupants|end_session|stay_silent)\s*\(",
+    r"(?:`{1,3}\s*)?\b(notify_occupants|end_session|stay_silent)\s*\(",
 )
-_TRAILING_BACKTICKS_RE = re.compile(r"\s*`{0,3}")
+_TRAILING_BACKTICKS_RE = re.compile(r"[ \t]*`{1,3}")
 _BARE_TOOL_NAME_RE = re.compile(r"\b(?:stay_silent|end_session|notify_occupants)\b")
 _INLINE_TONE_TAG_RE = re.compile(
     r"\[\s*tone\s*:\s*((?:[^\[\]]|\[[^\[\]]*\])*?)\s*\]",
@@ -734,6 +734,8 @@ def extract_inline_tool_calls(
     if py_notif is not None:
         notification = py_notif
     end_requested = end_requested or py_end
+    if notification is not None or end_requested:
+        stripped = stripped.replace("```", " ")
     stripped = " ".join(_strip_control_tokens(stripped).split()).strip()
     return stripped, notification, end_requested
 
