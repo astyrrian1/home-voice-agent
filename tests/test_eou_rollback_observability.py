@@ -118,9 +118,30 @@ def test_heuristic_eou_policy_scores_boundary_phrases() -> None:
         "goodbye",
         "bye",
         "okay",
+        "ok",
         "sure",
         "sounds good",
         "have a good day",
+        "package",
+        "delivery",
+        "package delivery",
+        "got a package",
+        "leaving a package",
+        "food delivery",
+        "amazon",
+        "ups",
+        "fedex",
+        "usps",
+        "sí",
+        "si",
+        "gracias",
+        "muchas gracias",
+        "adiós",
+        "adios",
+        "paquete",
+        "entrega",
+        "de acuerdo",
+        "está bien",
     ):
         assert score_turn_completeness(ack) >= 0.80
         assert policy.evaluate(RecognitionObservation(text=ack)).commit_early is True
@@ -133,6 +154,8 @@ def test_heuristic_eou_policy_scores_boundary_phrases() -> None:
         "Hello.",
         "My name is.",
         "I have a package from.",
+        "amazon for",
+        "gracias por",
     ):
         assert policy.evaluate(RecognitionObservation(text=hold)).commit_early is False
 

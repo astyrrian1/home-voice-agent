@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 from typing import Protocol
 
-_WORD_RE = re.compile(r"[a-z0-9']+")
+_WORD_RE = re.compile(r"[a-z0-9áéíóúüñ']+")
 _TRAILING_INCOMPLETE_PUNCT_RE = re.compile(r"(?:\.\.\.|…|,|;|—|-|:)\s*$")
 _TERMINAL_PUNCT_RE = re.compile(r"[.!?]+\s*$")
 
@@ -27,6 +27,26 @@ _SHORT_COMPLETE_PHRASES: frozenset[str] = frozenset(
         "sure",
         "sounds good",
         "have a good day",
+        "package",
+        "delivery",
+        "package delivery",
+        "got a package",
+        "leaving a package",
+        "food delivery",
+        "amazon",
+        "ups",
+        "fedex",
+        "usps",
+        "sí",
+        "si",
+        "gracias",
+        "muchas gracias",
+        "adiós",
+        "adios",
+        "paquete",
+        "entrega",
+        "de acuerdo",
+        "está bien",
     }
 )
 
