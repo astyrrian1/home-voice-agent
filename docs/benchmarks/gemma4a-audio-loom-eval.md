@@ -300,4 +300,64 @@ Unique nonce prefixes defeat prefix caching for honest uncached TTFT:
   - `BM=64 / BN=32` (`1024×4096`, `1024×1024`): regressed to `15.533 ms` (`m_tiles=2` re-read `B` twice from DRAM); reverted.
   - `sk4` 4-way split-K (`F16A`): regressed `4.194 → 8.220 ms`; reverted.
   - `T2a/T2b` `SK=2` (`+14.8%` / `+26.7%`), `T3a` `pipeline(2)` (`+2.7%`), `T3b` `64×64` (`+11.6%` / `+20.4%`): all rejected on real-weight HAL.
-- **Shadow/canary recommendation:** Published as `astyrrian1/gemma4-e4b-audio-loom` `main` / `feat/gemma4a-q8` @ `a59ac7a` (`OPT_LEVEL=9`) and approved for Phase 1 live canary rollout (`loom_audio_input_enabled: true`, `loom_audio_trim_silence: true`) keeping Granite CTC (`~12 ms`) for perimeter triggering and verbatim audit logs.
+- **Shadow/canary recommendation:** Published as `astyrrian1/gemma4-e4b-audio-loom` `main` / `feat/gemma4a-q8` @ `a59ac7a` (`OPT_LEVEL=9`) and **live in Phase 1 canary** on `:13321` (`loom_audio_input_enabled: true`, `loom_audio_trim_silence: true`) paired with live `base-q4-c16` (`e5c4c37`) on `:13320`, keeping Granite CTC (`~12 ms`) for perimeter triggering and verbatim audit logs.
+
+---
+
+## 8. Fresh 4-Way Breakdown (Live Loom `OPT_LEVEL=9` + `base-q4-c16` vs ROCm `llama.cpp` `b1328`)
+
+Apples-to-apples re-run on Strix Halo (`gfx1151`): live Loom `:13321` (`OPT_LEVEL=9` `q8v3` mixed `BK=64`, `mmproj-audio-Q8_0.gguf`, `default_reasoning_level: none`, `draft_depth=3`) vs ROCm `llama.cpp` `b1328` `:13328` (`gemma-4-E4B-it-Q4_K_M.gguf`, `mmproj-F16.gguf`, `--spec-draft-model` `n-max 3`, `chat_template_kwargs.enable_thinking=false` so `reason=0`, matched `ptok`), plus live `base-q4-c16` TTS (`reference voice`) on `:13320`.
+
+### Uncached & Warm SSE Streaming Latency (`3` Reps Median)
+
+| Workload | Loom **No-Audio** / **Audio** Uncached | ROCm `b1328` Uncached | Loom Warm | ROCm Warm\* | Loom vs ROCm (Uncached TTFT) | Loom vs ROCm Decode (`tok/s`) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `text_only` (`No-Audio`) | **`38.7 ms`** (`ptok=30`) | `60.3 ms` (`ptok=31`) | `37.1 ms` | `42.7 ms` | **`1.56×` faster** | **`90.8`** vs `41.4` (**`2.19×`**) |
+| `long_decode_200` (`No-Audio`) | **`45.5 ms`** (`ctok=123`) | `61.9 ms` (`ctok=123`) | `37.6 ms` | `43.6 ms` | **`1.36×` faster** | **`87.3`** vs `55.7` (**`1.57×`**) |
+| `vision_800x600` (`No-Audio`) | **`214.4 ms`** (`ptok=248`) | `311.2 ms` (`ptok=250`) | `178.4 ms` | `58.9 ms` | **`1.45×` faster** | **`86.7`** vs `52.4` (**`1.65×`**) |
+| `cascaded_stt_5s` (`+11.6 ms` STT) | **`56.1 ms`** | `79.9 ms` | `40.7 ms` | `41.6 ms` | **`1.42×` faster** | **`95.6`** vs `46.7` (**`2.05×`**) |
+| `cascaded_stt_img_5s` (`No-Audio` turn) | **`226.8 ms`** (`ptok=272`) | `328.5 ms` (`ptok=272`) | `182.2 ms` | `60.5 ms` | **`1.45×` faster** | **`91.8`** vs `53.7` (**`1.71×`**) |
+| `audio_1s` (`Audio`) | **`50.2 ms`** (`ptok=49`) | `148.5 ms` (`ptok=48`) | `47.4 ms` | `42.1 ms` | **`2.96×` faster** | **`103.0`** vs `40.1` (**`2.57×`**) |
+| `audio_2s` (`Audio`) | **`66.6 ms`** (`ptok=73`) | `231.3 ms` (`ptok=73`) | `60.9 ms` | `46.1 ms` | **`3.47×` faster** | **`84.7`** vs `42.8` (**`1.98×`**) |
+| `audio_5s` (`Audio`) | **`97.5 ms`** (`ptok=174`) | `196.7 ms` (`ptok=149`) | `95.4 ms` | `49.4 ms` | **`2.02×` faster** | **`50.3`** / `112.1` vs `47.0` |
+| `audio_10s` (`Audio`) | **`179.3 ms`** (`ptok=273`) | `264.0 ms` (`ptok=274`) | `172.1 ms` | `54.5 ms` | **`1.47×` faster** | **`98.4`** vs `53.5` (**`1.84×`**) |
+| `img_plus_aud_2s` (`Audio`) | **`277.0 ms`** (`ptok=305`) | `405.4 ms` (`ptok=305`) | `234.0 ms` | `58.8 ms` | **`1.46×` faster** | **`70.2`** vs `53.9` (**`1.30×`**) |
+| `img_plus_aud_5s` (`Audio` turn) | **`285.6 ms`** (`ptok=404`) | `443.7 ms` (`ptok=379`) | `268.4 ms` | `62.7 ms` | **`1.55×` faster** | **`134.0`** vs `52.7` (**`2.54×`**) |
+| `img_plus_aud_10s` (`Audio`) | **`294.8 ms`** (`ptok=505`) | `514.5 ms` (`ptok=504`) | `280.7 ms` | `74.7 ms` | **`1.75×` faster** | **`118.8`** vs `52.9` (**`2.25×`**) |
+| `padded_4s` untrimmed → VAD-trimmed | `65.5 → 62.3 ms` | `181.2 → 137.2 ms` | `66.5 → 62.5` | `46.3 → 43.4` | **`2.91×` / `2.20×`** | ROCm saved `-44.0 ms` via trim |
+
+*\*ROCm `llama-server` caches identical repeated multimodal image/audio embeddings across byte-identical requests (`58.8–74.7 ms` warm), whereas real doorbell turns always carry fresh frames & fresh audio (making **uncached** the real-world comparison).*
+
+### Concurrent Overlap with Live `base-q4-c16` TTS (`:13320`, `reference voice`, `3` Reps Median)
+
+| Cell | LLM TTFT | LLM Decode | TTS TTFA | TTS RTF | `min_margin` (`hold=0`) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **Loom No-Audio** (`cascaded_stt_img_5s`) | **`373.5 ms`** | **`46.96 tok/s`** | `102.1 ms` | **`3.81×`** | `+62.4 ms` |
+| **Loom Audio** (`img_plus_aud_5s`) | **`479.2 ms`** | **`60.27 tok/s`** | `101.0 ms` | **`3.64×`** | **`+70.1 ms`** |
+| **ROCm No-Audio** (`cascaded_stt_img_5s`) | `603.8 ms` | `28.55 tok/s` | `90.7 ms` | `2.91×` | `+76.2 ms` |
+| **ROCm Audio** (`img_plus_aud_5s`) | `948.6 ms` | `33.87 tok/s` | `77.6 ms` | `3.64×` | `+80.3 ms` |
+
+### 4-Way Quality Suites 1–4 Summary
+
+| Suite | Loom **No-Audio** | Loom **Audio (`OPT_LEVEL=9`)** | ROCm **No-Audio** | ROCm **Audio (`mmproj-F16`)** |
+| --- | --- | --- | --- | --- |
+| **Suite 1 (`n=19` real clips)** | `sp=10/10`, `ns=9/9`, `627.5 ms` | `sp=9/10`, `ns=5/9`, **`400.6 ms`** | `sp=10/10`, `ns=9/9`, `707.8 ms` | `sp=9/10`, **`ns=8/9`**, `704.1 ms` |
+| **Suite 2 `dog_bark`** | Hallucinated text (`'wow, are youidding?'`) | **Accurate (`"dog barking"`)** | Hallucinated text | Missed (`"exclamation of surprise"`) |
+| **Suite 2 `truck_idle`** | Empty (`""`) | **Accurate (`"car engine running"`)** | Empty (`""`) | **Accurate (`"car engine running"`)** |
+| **Suite 4 (`n=20` clean/`+3 dB`, `concierge_system.md`)** | `508.5 ms` (`end=8`, `leaks=4`) | **`373.6 ms`** (`end=5`, `leaks=5`) | `803.4 ms` (`end=7`, `leaks=4`) | `854.1 ms` (`end=8`, `leaks=2`) |
+
+*(Honest note: ROCm `mmproj-F16` scored stricter `NO_SPEECH` phrasing `8/9` vs Loom `OPT_LEVEL=9` `5/9` on Suite 1, while Loom accurately named dog barking on Suite 2 where ROCm F16 misclassified it. Synthetic tone clips in Suite 2 fooled both engines. Suite 4 `notify=0` on all 4 arms is due to bare `notify_occupants(...)` formatting in `concierge_system.md` vs `extract_inline_tool_calls`.)*
+
+### Full End-to-End Doorbell Pipeline (`run_e2e_doorbell_bench.py`, Live `home-voice-agent:0.1.0`)
+
+Executed via `podman run --rm --network=host --userns=keep-id` against live `:13320` (`base-q4-c16` + Granite) and live `:13321` (`OPT_LEVEL=9` `gemma4a`), `warmup=1`, `reps=2`:
+
+| Full E2E Doorbell Metric | Loom **No-Audio** | Loom **Audio + VAD Trim** | Delta |
+| --- | ---: | ---: | ---: |
+| Porch JPEG prefill | `385.36 ms` | **`379.45 ms`** | `-5.91 ms` |
+| Granite STT (gating/audit) | `12.50 ms` (`WER=0.11`) | `12.66 ms` (`WER=0.11`) | identical |
+| VLM TTFT | **`52.26 ms`** | `86.46 ms` | `+34.20 ms` |
+| VLM decode | **`54.73 tok/s`** | `50.34 tok/s` | `-4.39 tok/s` |
+| Parallel `notify_occupants` | **`686.89 ms`** | `795.61 ms` | `+108.72 ms` |
+| Streaming `base-q4-c16` TTS-1st | `78.84 ms` (`RTF=0.24` / `4.17× RT`) | **`78.22 ms`** (`RTF=0.23` / `4.35× RT`) | identical |
+| **True E2E turn (excl / incl `470 ms` silence)** | **`243.19 / 713.18 ms`** | **`422.06 / 892.06 ms`** | **`+178.87 ms`** |
