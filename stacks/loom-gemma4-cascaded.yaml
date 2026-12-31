@@ -1,0 +1,21 @@
+stack_id: loom-gemma4-cascaded
+display_name: "Loom Cascaded (Granite CTC + Gemma-4-E4B + Qwen3-TTS)"
+description: "Original cascaded Loom stack: Granite-470M-TurboCTC transcribes visitor audio to text for Gemma-4-E4B-it (vision + tools), streamed to Qwen3-TTS."
+inference_backend: loom
+maturity: production
+estimated_gtt_gb: 7.5
+capabilities:
+  audio_input: false
+  native_audio_output: false
+  full_duplex_ws: false
+  vision: true
+  native_tools: true
+  parallel_stt_audit: true
+  custom_voice_tts: true
+defaults:
+  inference_backend: loom
+  loom_speech_url: "http://127.0.0.1:13320"
+  loom_llm_url: "http://127.0.0.1:13321"
+  loom_tts_url: "http://127.0.0.1:13320"
+  loom_audio_input_enabled: false
+  loom_audio_trim_silence: true

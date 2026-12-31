@@ -1,0 +1,18 @@
+stack_id: rocm-reference
+display_name: "ROCm Reference Baseline (PyTorch ROCm Speech + llama-server ROCm)"
+description: "Apples-to-apples ROCm reference backend running identical Granite CTC, Qwen3-TTS, and Gemma-4-E4B-it checkpoints for Loom vs ROCm benchmarking."
+inference_backend: rocm
+maturity: benchmark
+estimated_gtt_gb: 8.5
+capabilities:
+  audio_input: false
+  native_audio_output: false
+  full_duplex_ws: false
+  vision: true
+  native_tools: true
+  parallel_stt_audit: true
+  custom_voice_tts: true
+defaults:
+  inference_backend: rocm
+  rocm_speech_url: "http://127.0.0.1:13330"
+  rocm_llm_url: "http://127.0.0.1:13331"

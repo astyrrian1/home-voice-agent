@@ -1,0 +1,21 @@
+stack_id: loom-haru4b-duplex
+display_name: "Loom Haru-4B Full-Duplex Realtime S2S (Path 2A)"
+description: "Native 7.5 Hz full-duplex speech-to-speech over Loom /v1/realtime WebSocket with instant barge-in and an async sidecar vision/tool supervisor."
+inference_backend: loom_realtime
+maturity: experimental
+estimated_gtt_gb: 5.3
+capabilities:
+  audio_input: true
+  native_audio_output: true
+  full_duplex_ws: true
+  vision: true
+  native_tools: false
+  parallel_stt_audit: true
+  custom_voice_tts: false
+defaults:
+  inference_backend: loom_realtime
+  loom_speech_url: "http://127.0.0.1:13320"
+  loom_llm_url: "http://127.0.0.1:13321"
+  loom_realtime_url: "ws://127.0.0.1:13329/v1/realtime"
+  loom_realtime_model: "haru-4b-rt"
+  loom_realtime_sidecar_enabled: true

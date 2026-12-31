@@ -1,0 +1,23 @@
+stack_id: loom-qwen3-omni-hybrid
+display_name: "Loom Qwen3-Omni-30B-A3B Hybrid (Thinker + External Qwen3-TTS)"
+description: "Qwen3-Omni-30B-A3B handles audio, vision, and tool reasoning, while external Qwen3-TTS-1.7B renders custom cloned voice output."
+inference_backend: loom_omni
+maturity: experimental
+estimated_gtt_gb: 25.4
+capabilities:
+  audio_input: true
+  native_audio_output: false
+  full_duplex_ws: false
+  vision: true
+  native_tools: true
+  parallel_stt_audit: true
+  custom_voice_tts: true
+defaults:
+  inference_backend: loom_omni
+  loom_speech_url: "http://127.0.0.1:13320"
+  loom_tts_url: "http://127.0.0.1:13320"
+  loom_omni_url: "http://127.0.0.1:13327"
+  loom_omni_model: "Qwen/Qwen3-Omni-30B-A3B-Instruct"
+  loom_omni_audio_output_enabled: false
+  loom_audio_input_enabled: true
+  loom_audio_trim_silence: true

@@ -1,0 +1,22 @@
+stack_id: loom-qwen3-omni-native
+display_name: "Loom Qwen3-Omni-30B-A3B Native Speech-to-Speech (Path 2C)"
+description: "Single 30B-A3B MoE any-to-any Loom model: AuT audio + Vision + Thinker MoE + native Talker/Code2Wav speech output, with optional Granite CTC audit."
+inference_backend: loom_omni
+maturity: experimental
+estimated_gtt_gb: 22.4
+capabilities:
+  audio_input: true
+  native_audio_output: true
+  full_duplex_ws: false
+  vision: true
+  native_tools: true
+  parallel_stt_audit: true
+  custom_voice_tts: false
+defaults:
+  inference_backend: loom_omni
+  loom_speech_url: "http://127.0.0.1:13320"
+  loom_omni_url: "http://127.0.0.1:13327"
+  loom_omni_model: "Qwen/Qwen3-Omni-30B-A3B-Instruct"
+  loom_omni_audio_output_enabled: true
+  loom_audio_input_enabled: true
+  loom_audio_trim_silence: true

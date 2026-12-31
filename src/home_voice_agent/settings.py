@@ -9,22 +9,15 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 from .prompts import DEFAULT_PROMPTS_DIR, load_prompt_catalog
+from .stacks import (
+    FORBIDDEN_STACK_SECRET_KEYS,
+    InferenceBackendKind,
+    load_stack_profile,
+)
 
 LOGGER = logging.getLogger(__name__)
 
-_FORBIDDEN_PROFILE_SECRET_KEYS: frozenset[str] = frozenset(
-    {
-        "ha_token",
-        "mqtt_password",
-        "frigate_mqtt_password",
-        "event_api_token",
-        "inference_api_key",
-        "webhook_token",
-        "onvif_password",
-        "snapshot_auth_token",
-        "media_talk_webhook_token",
-    }
-)
+_FORBIDDEN_PROFILE_SECRET_KEYS: frozenset[str] = FORBIDDEN_STACK_SECRET_KEYS
 
 
 def _extract_overlay_dir(data: dict[str, Any]) -> Path | None:
@@ -37,26 +30,22 @@ def _extract_overlay_dir(data: dict[str, Any]) -> Path | None:
     return None
 
 
-def _load_profile_yaml(overlay_dir: Path, settings_cls: type[BaseSettings]) -> dict[str, Any]:
-    profile_path = overlay_dir / "profile.yaml"
-    if not profile_path.is_file():
-        return {}
-    try:
-        raw_doc = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
-    except yaml.YAMLError as exc:
-        raise ValueError(f"Invalid YAML in {profile_path}: {exc}") from exc
-    if raw_doc is None:
-        return {}
-    if not isinstance(raw_doc, dict):
-        raise ValueError(f"Overlay profile {profile_path} must be a YAML mapping")
-
+def _build_alias_to_field(settings_cls: type[BaseSettings]) -> dict[str, str]:
     alias_to_field: dict[str, str] = {}
     for field_name, field_info in settings_cls.model_fields.items():
         alias_to_field[field_name.lower()] = field_name
         val_alias = field_info.validation_alias
         if isinstance(val_alias, str):
             alias_to_field[val_alias.lower()] = field_name
+    return alias_to_field
 
+
+def _map_non_secret_fields(
+    raw_doc: dict[str, Any],
+    *,
+    source_label: str,
+    alias_to_field: dict[str, str],
+) -> dict[str, Any]:
     forbidden_found: list[str] = []
     for raw_key in raw_doc:
         key_lower = str(raw_key).strip().lower()
@@ -68,7 +57,7 @@ def _load_profile_yaml(overlay_dir: Path, settings_cls: type[BaseSettings]) -> d
     if forbidden_found:
         names = ", ".join(sorted(forbidden_found))
         raise ValueError(
-            f"Secret key(s) are forbidden in {profile_path}: {names}. "
+            f"Secret key(s) are forbidden in {source_label}: {names}. "
             "Supply secrets via environment variables or a secret .env file instead."
         )
 
@@ -82,8 +71,48 @@ def _load_profile_yaml(overlay_dir: Path, settings_cls: type[BaseSettings]) -> d
     return parsed
 
 
+def _load_yaml_settings_file(
+    yaml_path: Path,
+    settings_cls: type[BaseSettings],
+    *,
+    alias_to_field: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    if not yaml_path.is_file():
+        return {}
+    try:
+        raw_doc = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"Invalid YAML in {yaml_path}: {exc}") from exc
+    if raw_doc is None:
+        return {}
+    if not isinstance(raw_doc, dict):
+        raise ValueError(f"Overlay profile {yaml_path} must be a YAML mapping")
+
+    mapping = alias_to_field if alias_to_field is not None else _build_alias_to_field(settings_cls)
+    return _map_non_secret_fields(raw_doc, source_label=str(yaml_path), alias_to_field=mapping)
+
+
+def _load_profile_yaml(overlay_dir: Path, settings_cls: type[BaseSettings]) -> dict[str, Any]:
+    return _load_yaml_settings_file(overlay_dir / "profile.yaml", settings_cls)
+
+
+def _extract_stack_profile(data: dict[str, Any]) -> str:
+    for key in ("stack_profile", "STACK_PROFILE"):
+        raw = data.get(key)
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+    return ""
+
+
 class _ProfileYamlSettingsSource(PydanticBaseSettingsSource):
-    """Load non-secret defaults from <VOICE_AGENT_OVERLAY_DIR>/profile.yaml below env/.env."""
+    """Load non-secret stack presets and overlay YAML defaults below env/.env.
+
+    Precedence (highest to lowest):
+      init kwargs > env vars > .env > active-stack.yaml >
+      selected stack preset (when chosen via init/env/.env/active-stack.yaml) >
+      overlay profile.yaml > selected stack preset (when chosen inside profile.yaml) >
+      Settings field defaults.
+    """
 
     def __init__(
         self,
@@ -104,13 +133,49 @@ class _ProfileYamlSettingsSource(PydanticBaseSettingsSource):
 
     def __call__(self) -> dict[str, Any]:
         overlay_dir: Path | None = None
+        explicit_stack = ""
         for source in (self._init_settings, self._env_settings, self._dotenv_settings):
-            overlay_dir = _extract_overlay_dir(source())
-            if overlay_dir is not None:
-                break
-        if overlay_dir is None:
-            return {}
-        return _load_profile_yaml(overlay_dir, self.settings_cls)
+            values = source()
+            if overlay_dir is None:
+                overlay_dir = _extract_overlay_dir(values)
+            if not explicit_stack:
+                explicit_stack = _extract_stack_profile(values)
+
+        alias_to_field = _build_alias_to_field(self.settings_cls)
+        profile_data: dict[str, Any] = {}
+        active_stack_data: dict[str, Any] = {}
+        if overlay_dir is not None:
+            resolved_overlay = overlay_dir.expanduser()
+            profile_data = _load_yaml_settings_file(
+                resolved_overlay / "profile.yaml",
+                self.settings_cls,
+                alias_to_field=alias_to_field,
+            )
+            active_stack_data = _load_yaml_settings_file(
+                resolved_overlay / "active-stack.yaml",
+                self.settings_cls,
+                alias_to_field=alias_to_field,
+            )
+
+        active_stack_id = str(active_stack_data.get("stack_profile") or "").strip()
+        profile_stack_id = str(profile_data.get("stack_profile") or "").strip()
+
+        stack_id = explicit_stack or active_stack_id or profile_stack_id
+        stack_overrides_profile = bool(explicit_stack or active_stack_id)
+
+        stack_defaults: dict[str, Any] = {}
+        if stack_id:
+            spec = load_stack_profile(stack_id, overlay_dir=overlay_dir)
+            stack_defaults = _map_non_secret_fields(
+                spec.defaults,
+                source_label=f"stack:{spec.stack_id}",
+                alias_to_field=alias_to_field,
+            )
+            stack_defaults["stack_profile"] = spec.stack_id
+
+        if stack_overrides_profile:
+            return {**profile_data, **stack_defaults, **active_stack_data}
+        return {**stack_defaults, **profile_data, **active_stack_data}
 
 
 def _resolve_default_lock_path() -> Path:
@@ -146,8 +211,10 @@ class Settings(BaseSettings):
     listen_host: str = Field(default="127.0.0.1", validation_alias="LISTEN_HOST")
     listen_port: int = Field(default=8189, validation_alias="LISTEN_PORT")
 
-    # Externalized prompts & local inference backend ("loom", "openai_compat", or "rocm" bench)
-    inference_backend: Literal["loom", "openai_compat", "rocm"] = Field(
+    # Declarative stack profile (loads non-secret defaults from stacks/<id>.yaml)
+    stack_profile: str = Field(default="", validation_alias="STACK_PROFILE")
+    # Externalized prompts & local inference backend
+    inference_backend: InferenceBackendKind = Field(
         default="loom", validation_alias="INFERENCE_BACKEND"
     )
     # Generic OpenAI-compatible local inference endpoints (used when INFERENCE_BACKEND=openai_compat)
@@ -199,6 +266,20 @@ class Settings(BaseSettings):
         default=False, validation_alias="LOOM_AUDIO_INPUT_ENABLED"
     )
     loom_audio_trim_silence: bool = Field(default=True, validation_alias="LOOM_AUDIO_TRIM_SILENCE")
+    loom_omni_url: str = Field(default="http://127.0.0.1:13327", validation_alias="LOOM_OMNI_URL")
+    loom_omni_model: str = Field(
+        default="Qwen/Qwen3-Omni-30B-A3B-Instruct", validation_alias="LOOM_OMNI_MODEL"
+    )
+    loom_omni_audio_output_enabled: bool = Field(
+        default=False, validation_alias="LOOM_OMNI_AUDIO_OUTPUT_ENABLED"
+    )
+    loom_realtime_url: str = Field(
+        default="ws://127.0.0.1:13329/v1/realtime", validation_alias="LOOM_REALTIME_URL"
+    )
+    loom_realtime_model: str = Field(default="haru-4b-rt", validation_alias="LOOM_REALTIME_MODEL")
+    loom_realtime_sidecar_enabled: bool = Field(
+        default=True, validation_alias="LOOM_REALTIME_SIDECAR_ENABLED"
+    )
     loom_request_timeout_seconds: float = Field(
         default=15.0, validation_alias="LOOM_REQUEST_TIMEOUT_SECONDS"
     )

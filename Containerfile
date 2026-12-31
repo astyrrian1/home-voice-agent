@@ -44,6 +44,7 @@ WORKDIR /app
 
 COPY pyproject.toml README.md SPEC.md ./
 COPY locks ./locks
+COPY stacks ./stacks
 COPY assets ./assets
 COPY prompts ./prompts
 COPY src ./src

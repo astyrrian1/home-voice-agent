@@ -38,6 +38,7 @@ from .ports import CONTEXT_KEY_PATTERN, HomePlatform, MediaTransport, VoiceEngin
 from .rocm_engine import RocmConversationEngine
 from .rocm_lock import RocmProvenanceError, load_rocm_lock, verify_live_rocm_models
 from .settings import Settings
+from .stacks import ResolvedStackSummary, infer_effective_stack_id, resolve_stack_summary
 from .standalone_platform import StandalonePlatform
 from .triggers import FrigateMqttListener, OnvifButtonListener
 from .zones import DEFAULT_ZONE_ID, load_zones_config
@@ -101,6 +102,7 @@ class HealthzResponse(BaseModel):
     service: str
     version: str
     passive_mode: bool
+    stack_profile: str
     inference_backend: str
     home_platform: str
     media_transport: str
@@ -497,6 +499,69 @@ def create_app(
                         },
                     }
                     backend_key = "openai_compat"
+                elif cfg.inference_backend == "loom_omni":
+                    omni_base = cfg.loom_omni_url.rstrip("/")
+                    speech_base = cfg.loom_speech_url.rstrip("/")
+                    async with httpx.AsyncClient(
+                        transport=http_transport,
+                        timeout=httpx.Timeout(3.0),
+                    ) as client:
+                        omni_resp = await client.get(f"{omni_base}/v1/models")
+                        omni_resp.raise_for_status()
+                        omni_catalog = omni_resp.json()
+                        omni_ids = {
+                            str(m.get("id") or "")
+                            for m in (omni_catalog.get("data") or [])
+                            if isinstance(m, dict)
+                        }
+                        if cfg.loom_omni_model not in omni_ids:
+                            raise LoomProvenanceError(
+                                f"Loom omni model {cfg.loom_omni_model!r} missing from live catalog"
+                            )
+                        if not cfg.loom_omni_audio_output_enabled:
+                            speech_resp = await client.get(f"{speech_base}/v1/models")
+                            speech_resp.raise_for_status()
+                    backend_verified = {
+                        "ok": True,
+                        "engine": "loom_omni",
+                        "verified_slots": (
+                            ["omni"]
+                            if cfg.loom_omni_audio_output_enabled
+                            else ["omni", "tts", "stt"]
+                        ),
+                        "models": {"omni": cfg.loom_omni_model},
+                    }
+                    backend_key = "loom_omni"
+                elif cfg.inference_backend == "loom_realtime":
+                    rt_http = (
+                        cfg.loom_realtime_url.replace("wss://", "https://", 1)
+                        .replace("ws://", "http://", 1)
+                        .split("/v1/", 1)[0]
+                        .rstrip("/")
+                    )
+                    async with httpx.AsyncClient(
+                        transport=http_transport,
+                        timeout=httpx.Timeout(3.0),
+                    ) as client:
+                        rt_resp = await client.get(f"{rt_http}/v1/models")
+                        rt_resp.raise_for_status()
+                        rt_catalog = rt_resp.json()
+                        rt_ids = {
+                            str(m.get("id") or "")
+                            for m in (rt_catalog.get("data") or [])
+                            if isinstance(m, dict)
+                        }
+                        if cfg.loom_realtime_model not in rt_ids:
+                            raise LoomProvenanceError(
+                                f"Loom realtime model {cfg.loom_realtime_model!r} missing from live catalog"
+                            )
+                    backend_verified = {
+                        "ok": True,
+                        "engine": "loom_realtime",
+                        "verified_slots": ["realtime"],
+                        "models": {"realtime": cfg.loom_realtime_model},
+                    }
+                    backend_key = "loom_realtime"
                 else:
                     loom_lock = load_loom_lock(cfg.loom_lock_path)
                     speech_base = cfg.loom_speech_url.rstrip("/")
@@ -527,12 +592,15 @@ def create_app(
                 if active_engine_ref["engine"] is not None:
                     active_engine_ref["engine"].bind_verified_models(backend_verified)
                 metrics.ready = True
+                stack_summary = resolve_stack_summary(cfg)
                 payload: dict[str, Any] = {
                     "ok": True,
                     "passive_mode": cfg.passive_mode,
+                    "stack_profile": stack_summary.stack_profile,
                     "inference_backend": cfg.inference_backend,
                     "home_platform": cfg.home_platform,
                     "media_transport": cfg.media_transport,
+                    "capabilities": stack_summary.capabilities.model_dump(),
                     backend_key: _sanitize_backend_readiness(backend_verified),
                     "aec": aec_verified,
                 }
@@ -548,6 +616,7 @@ def create_app(
                 payload = {
                     "ok": False,
                     "passive_mode": cfg.passive_mode,
+                    "stack_profile": infer_effective_stack_id(cfg),
                     "inference_backend": cfg.inference_backend,
                     "home_platform": cfg.home_platform,
                     "media_transport": cfg.media_transport,
@@ -618,6 +687,31 @@ def create_app(
                 settings=cfg,
                 metrics=metrics,
                 http_transport=http_transport,
+            )
+        elif cfg.inference_backend == "loom_omni":
+            if cfg.loom_omni_audio_output_enabled:
+                LOGGER.warning(
+                    "loom_omni native audio output awaits Phase 4 Talker adapter; "
+                    "using hybrid Thinker + external TTS streaming on %s",
+                    cfg.loom_omni_url,
+                )
+            omni_cfg = cfg.model_copy(
+                update={
+                    "loom_llm_url": cfg.loom_omni_url,
+                    "loom_audio_input_enabled": True,
+                }
+            )
+            loom_lock = load_loom_lock(cfg.loom_lock_path)
+            engine = LoomConversationEngine(
+                settings=omni_cfg,
+                lock=loom_lock,
+                metrics=metrics,
+                http_transport=http_transport,
+            )
+        elif cfg.inference_backend == "loom_realtime":
+            raise NotImplementedError(
+                "INFERENCE_BACKEND=loom_realtime requires the Phase 4 WebSocket /v1/realtime "
+                "duplex adapter (pending Haru-4B card integration)."
             )
         else:
             loom_lock = load_loom_lock(cfg.loom_lock_path)
@@ -718,10 +812,16 @@ def create_app(
             service="home-voice-agent",
             version=__version__,
             passive_mode=cfg.passive_mode,
+            stack_profile=infer_effective_stack_id(cfg),
             inference_backend=cfg.inference_backend,
             home_platform=cfg.home_platform,
             media_transport=cfg.media_transport,
         )
+
+    @app.get("/v1/stack", response_model=ResolvedStackSummary, tags=["health"])
+    async def stack_status() -> ResolvedStackSummary:
+        """Return public, URL- and secret-free active voice stack profile & capabilities."""
+        return resolve_stack_summary(cfg)
 
     @app.get("/readyz", tags=["health"])
     async def readyz() -> JSONResponse:
