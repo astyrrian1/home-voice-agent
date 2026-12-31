@@ -87,3 +87,23 @@ Sustained long-decode prose prompt (`93` generated tokens, `draft_depth=3`, `tem
   1. **Duration delta > ±10%** on **5/11 canonical phrases** (`db_01` `-19.0%`, `db_05` `-17.5%`, `cad_med` `-12.7%`, `cad_tiny` `+11.1%`, `db_06` `-10.9%`) and **8/20 real-corpus replies** (max `19.4%`). Because Qwen3-TTS samples discrete codec tokens autoregressively, human listening on paired real-corpus WAVs is required to judge whether the speaking-rate shift feels natural or rushed (or whether mixed precision keeping `down_proj` or layers 0/27 in `Q8` is warranted).
   2. **Full E2E doorbell ABBA suite** after the `tokens < 16` fix (verify `0` leaks, `9/9` notify, `6/6` end, `3/3` barge-in, and burst doorbell `tok/s` recovery).
 - **Key architectural insight:** Cutting Talker 28L DRAM traffic by `-616.6 MB` (`-41.2%` of Talker linears) recovered `+12.8%` concurrent `gemma-4-E4B-it` decode throughput (`22.14 → 24.97 tok/s`), confirming that concurrent Strix Halo contention is **not** solely Talker weight bandwidth — the `F32` Code2Wav ConvNet vocoder, `Q8` 5-layer Code Predictor (`15` steps/frame), and shared GFX queue scheduling (`completion_spin_ns`) account for the bulk of the remaining `49.14 → 24.97 tok/s` gap.
+
+## Follow-Up: Opt-In FP16 Code2Wav Preset (`base-q4-c16`, `perf/codec-f16` @ `e5c4c37`)
+
+Branch `perf/codec-f16` in `astyrrian1/qwen3-tts-loom` adds an opt-in sibling preset **`base-q4-c16`** (`tts.weight_quant = 3`, compiled via separate `commands_q4_c16.cxx` / `source_q4_c16` to leave `base-q4` bit-for-bit untouched and stay under Loom's `UINT16_MAX` value-ID limit). It packs the 19 heavy Code2Wav conv weights (`transconv` + dilated `conv7`) and 4 ConvNeXt `pwconv1/2` linears from `F32` (`283.8 MB`) to `FP16` (`141.9 MB`, **`-135.34 MiB`**) at load time, keeping **all LDS tiles, FMAs, biases, and SnakeBeta math in full FP32**.
+
+- **Preset `weights_bytes`:** `2,490,732,676 B` (`base-q4`) → **`2,348,820,612 B`** (`base-q4-c16`, **`-135.34 MiB` / `-141.9 MB`**).
+- **Compile-report (`amdgpu:gfx1151`):** `0` VGPR spills (`spill_row_count: 0`, `spill_materialization_batch_count: 0`), `0 B` private memory, and `100%` modeled occupancy (`16` subgroups/SIMD) across all representative `*_f16w` tiled conv/transconv and `pack_*_f16` kernels.
+- **GPU unit parity (`loom-test`, `amdgpu://0`):** **`6/6` PASS** (`parity_pw1_4096x1024`, `parity_pw2_add_1024x4096`, `parity_up0_1024x1024x2`, `parity_b1_tc_1536x768x16`, `parity_dec0_snake_1024x1536x7`, `parity_b1_c1_snake_768x768x7`) at **`atol=2.0e-3, rtol=2.0e-3, nan(different)`**.
+- **Staging real-corpus evaluation (vs live `base-q4` on `:13320`, `n=11` canonical + `n=21` real replies):**
+
+| Metric | `base-q4` (live) | `base-q4-c16` (staging) | Delta / Notes |
+| --- | ---: | ---: | --- |
+| Canonical round-trip WER mean (`n=11`) | `0.0065` | **`0.0000`** | improved (`0` errors) |
+| Real-corpus round-trip WER mean (`n=21`) | `0.0367` | **`0.0354`** | **`0` regression** |
+| Serial TTFA / RTF median (all 32 clips) | `65.4 ms / 5.00×` *(canon)* | **`64.8 ms / 4.67×`** | `clip=0`, `nan=0`, `min_margin=+32.3 ms` |
+| Unaligned log-mel cosine (canon / real mean) | — | `0.7611 / 0.7478` | autoregressive duration shifts (`-8.8%` to `+21.8%`); kernel parity proven via `loom-test` `6/6` |
+| Concurrent Gemma decode ABBA (`4` slots) | `50.30 tok/s` | **`54.77 tok/s`** | **`+8.9%`** median *(steady-state slots 3/4: `55.07` vs `54.77 tok/s`)* |
+| Concurrent TTS RTF median (ABBA) | `3.11×` | **`4.30×`** | **`+38.1%`** median *(Slot 1 `Q4` had `-1.9 ms` cold jitter; `C16` min `+33.9 ms`)* |
+
+- **Status:** Pushed on `perf/codec-f16` (`e5c4c37`). **Live `:13320` remains on `base-q4`** pending owner sign-off to promote `base-q4-c16`.

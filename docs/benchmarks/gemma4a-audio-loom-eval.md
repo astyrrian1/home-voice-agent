@@ -1,10 +1,10 @@
 # Gemma-4-E4B-it Native Audio Encoder (`gemma4a`) on HRX Loom: Optimization & Full E2E Evaluation
 
-Status: **Evaluated on staging — ready for shadow/canary rollout** (all quality/tool-calling checks pass parity or beat live cascaded baseline under the production doorbell prompt; **not promoted** to live `:13321` yet).
+Status: **Published (`a59ac7a`) & approved for Phase 1 live canary on `:13321`** (`OPT_LEVEL=9` `q8v3` mixed `BK=64`: **`8.397 ms`** 6-rep warm HAL `5 s`, **`3.69×` faster** than ROCm `llama.cpp` `b1328` warm `31.0 ms`; exact Suite B `real_speech=9/10`, `ambient_NO_SPEECH=5/9`).
 
 ## Repository Provenance (Clean Git Worktrees)
 
-- **Model / kernel repo:** `gemma4-e4b-audio-loom` (`main`: untouched upstream `gemma-4-E4B-it` baseline `b696e85`; `feat/gemma4a-audio` at `8a8c2fd`; `feat/gemma4a-q4` opt-in worktree at `c90bb73`; **`feat/gemma4a-q8` winner worktree at `84aa537`**):
+- **Model / kernel repo:** `gemma4-e4b-audio-loom` (`main` & `feat/gemma4a-q8` at **`a59ac7a`**, kernel commit `d430e8c`; `feat/gemma4a-audio` at `8a8c2fd`; `feat/gemma4a-q4` opt-in at `5381a62`):
   - `aa22fc2`: scalar `gemma4a` 305M USM Conformer encoder + simultaneous vision/audio wiring (`audio_weights.loom` policy separation)
   - `58d3c5c`: 6 wave32 `16×16×16` FP16 WMMA kernels (`1.89×`–`6.96×` standalone speedup, `8/8` parity `cos = 1.0000000`)
   - `76d77ee`: baseline `bench/roofline.json`, `bench/perf_log.jsonl`, `bench/decisions.jsonl` from HAL per-kernel `5 s` profile
@@ -19,9 +19,10 @@ Status: **Evaluated on staging — ready for shadow/canary rollout** (all qualit
   - `d6bb86d`: **Campaign Iter 3b** — `OPT_LEVEL=6` `qkv_bn64` (`BN=64`, `48` WGs, `global_load_b128`, `1.550 → 1.155 ms`, `-25.5%`) + parallel 24-lane softmax `chunked_rpe_attn_f16` (`26 VGPR`, `100%` occ, `0.493 → 0.164 ms`, `-66.7%`) feeding `BM=128` `q8_f16a_1024x1024` `attn_out` (`bm64` on `1024×4096`/`1024×1024` reverted after re-reading `B` twice from DRAM at `15.533 ms`). Real-weight HAL `5 s`: **`13.874 → 12.672 ms` (`-8.7%`, `-37.0%` vs R3, `2.45×` vs `llama.cpp` warm)**
   - `c90bb73`: **Campaign Iter 4 (opt-in `feat/gemma4a-q4`)** — `OPT_LEVEL=7` tiled planar `Q4_1-32` across 132 Conformer block linear weights (`586.5 → 185.6 MiB`, `-400.9 MiB` vs F16, `-126.0 MiB` vs `Q8_0`; 2 interface weights kept in `Q8_0`) + `M=16` `attn_k_rel` (`0.680 → 0.394 ms`, `-42.1%`). Preserved opt-in (`BN=16` reverted at `7.298 ms`); `Q8_0` kept as base for Iters 5–6 because `-2.7%` MM gain (`9.890 → 9.626 ms`) did not justify lower cosine / `ambient_NO_SPEECH` (`4/9` vs `5/9`).
   - `0954ce1`: **Campaign Iter 5 (`feat/gemma4a-q8`)** — `OPT_LEVEL=7` `Q8_0 v2` eliminating `private_memory` scratch (`16/32 B → 0 B`) via direct aggregate vector returns, aliasing `a_lds` (`10,240 B`) as `c_lds` (`-2,048 B` LDS, crossing `7→8`/`8→9` residency cliffs), halving epilogue barriers (`34→18`, `18→10`), and adding 1-wave `M=16` `Q8_0` `attn_k_rel` (`0.680 → 0.232 ms`, `-65.9%`). Real-weight HAL `5 s`: **`12.672 → 11.120 ms` (`-12.2%`, `conformer_mm -21.6%`, `2.79×` vs `llama.cpp` warm)**
-  - `84aa537`: **Campaign Iter 6 (`feat/gemma4a-q8`, FINAL WINNER)** — `OPT_LEVEL=8` 4-spatial-point weight-reusing `sscp_conv1_ln_relu_v2` (`1,000` vs `4,000` WGs, `0.327 ms`, `-57.6%`, `2.36×`) + 2-row 4-wave `glu_dwconv_ln_silu_f16_v2` (`43 VGPR`, `32 B` LDS, `1` barrier, `100%` occ, `0.310 ms`, `-45.7%`, `1.84×`). Real-weight HAL `5 s`: **`11.120 → 9.846 ms` (SUB-10 ms! `-11.5%` vs Iter 5, `-51.0%` vs R3, `3.15×` vs `llama.cpp` warm)**
+  - `84aa537`: **Campaign Iter 6 (`feat/gemma4a-q8`)** — `OPT_LEVEL=8` 4-spatial-point weight-reusing `sscp_conv1_ln_relu_v2` (`1,000` vs `4,000` WGs, `0.327 ms`, `-57.6%`, `2.36×`) + 2-row 4-wave `glu_dwconv_ln_silu_f16_v2` (`43 VGPR`, `32 B` LDS, `1` barrier, `100%` occ, `0.310 ms`, `-45.7%`, `1.84×`). Real-weight HAL `5 s`: **`11.120 → 9.846 ms` (SUB-10 ms! `-11.5%` vs Iter 5, `-51.0%` vs R3, `3.15×` vs `llama.cpp` warm)**
+  - `d430e8c` / `a59ac7a`: **3-Track Kernel Sprint (`OPT_LEVEL=9`, FINAL WINNER)** — Track 1c `q8v3` direct-register WMMA epilogue + `loom::scalar::approximate::siluf` + 0-conflict `ds_write_b128` LDS (`0` extra rounds) + mixed `BK=64` (`GEMMA4A_BK64=2`: `BK=64` on `1024×4096`, `qkv`, `1024×1024`, `2048×1024`; `BK=32` on `4096×1024_silu_h16`). 6-rep warm real-weight HAL `5 s`: **`9.846 → 8.397 ms` (`conformer_mm 7.701 → 6.022 ms`, `-21.8%`; 2-rep `5.890 ms`, `-23.5%`; `12.30 TFLOP/s` = `28.1%` of `43.8 TFLOP/s` @ 85 W; `54.3 GB/s` = `23.8%` of `228 GB/s`; `3.69×` vs `llama.cpp` warm `31.0 ms`)**.
 - **Runtime patch worktree:** `hrx-system` branch `feat/text-input-audio` (`62e48d80`, OpenAI-compatible `"type": "input_audio"` 16 kHz PCM16 WAV ingest, 6 files, `+315 / -7`).
-- **`llama.cpp` ROCm audio baseline (`b1328`, `-ngl 99 --jinja`, `mmproj-F16.gguf`, `5 s` sweep WAV):** **`79 ms` (chunk 1 cold) → `64 ms` (chunk 2) → `31.0 ms` (chunk 3 warm steady-state)**. Commit `84aa537` (`9.846 ms`) is **`3.15×` faster** than ROCm `llama.cpp` warm.
+- **`llama.cpp` ROCm audio baseline (`b1328`, `-ngl 99 --jinja`, `mmproj-F16.gguf`, `5 s` sweep WAV):** **`79 ms` (chunk 1 cold) → `64 ms` (chunk 2) → `31.0 ms` (chunk 3 warm steady-state)**. Commit `a59ac7a` (`8.397 ms`) is **`3.69×` faster** than ROCm `llama.cpp` warm.
 
 ---
 
@@ -267,6 +268,30 @@ Unique nonce prefixes defeat prefix caching for honest uncached TTFT:
   - Staging `84aa537` process delta: `Delta VRAM = +0.3 MiB, Delta GTT = +6,243.6 MiB` (`+6,243.9 MiB` total).
   - Weight file delta vs F16 `mmproj`: **`-274.9 MiB`** (`944.5 → 669.6 MiB`). Combined with Track #1 (`-588.0 MiB`) and prior F16 audio pool delta (`+591.4 MiB`), estimated net unified-memory impact is **`~-271.5 MiB` savings** relative to the original pre-audio live stack.
 
+## 7. 3-Track Kernel Sprint (`OPT_LEVEL=9`, `d430e8c` / `a59ac7a`, `8.397 ms` — `3.69×` vs ROCm)
+
+### 3-Track Comparison (Real-Weight HAL `5 s`, `189` Launches, `dropped=[]`)
+
+| Track / Variant | Key Design | `conformer_mm` | Total HAL `5 s` | Status |
+| --- | --- | ---: | ---: | --- |
+| Prior Iter 6 (`84aa537`, `OPT_LEVEL=8`) | `q8v2` (`c_lds` alias, `0 B` priv) | `7.701 ms` | `9.846 ms` | prior best |
+| T1a (`q8v3`, all `BK=32`) | Direct-reg epilogue + `approximate::siluf` + 0-conflict LDS | — | — | `4096×1024` **`1.740 ms`**, `1024×4096` `2.421 ms` |
+| T1b (`q8v3`, all `BK=64`) | `BK=64` + `G4I8x16` (`global_load_b128`) | — | — | `1024×4096` **`1.897 ms`**, `qkv` **`0.780 ms`**, `4096×1024` `1.967 ms` |
+| **T1c (`GEMMA4A_BK64=2`, `d430e8c`)** | Mixed: `BK=64` on 4 shapes, `BK=32` on `4096×1024_silu_h16` | **`6.022 ms`** *(2-rep `5.890 ms`)* | **`8.397 ms`** *(6-rep warm; 2-rep `8.707 ms`)* | **WINNER (`-21.8%` MM, `3.69×` vs ROCm)** |
+| T2a (`SK=2` 4-wave `1024×4096`) | Split-K=2 (`92 VGPR`, `31%` occ) + fused `sk2` norms | `6.200 ms` | `9.290 ms` | **rejected** (`1024×4096` `2.162 ms`, `+14.8%`) |
+| T2b (`SK=2` 2-wave `64×32`) | Split-K=2 (`165 VGPR`, `18%` occ) | `6.407 ms` | `9.187 ms` | **rejected** (`1024×4096` `2.385 ms`, `+26.7%`) |
+| T3a (`[[loom::pipeline(2)]]`) | Software-pipelined `BK=64` `1024×4096` (`144 VGPR`) | — | — | **rejected** (`1024×4096` `1.933 ms`, `+2.7%`) |
+| T3b (`64×64` waves) | `252–256 VGPR`, `4`/`2` subgrps/SIMD | `6.232 ms` | `9.137 ms` | **rejected** (`4096×1024` `+11.6%`, `2048×1024` `+20.4%`) |
+
+### `OPT_LEVEL=9` Compile-Report & Per-Bucket Roofline (`6`-rep Warm, `8.397 ms`)
+
+- **Compile-report:** `0` VGPR spills across all 8 `q8v3` kernels, **`2` execution barrier packets** (down from `18`/`10`), **`0` LDS bank-conflict extra rounds** (`1.00×`). **Honest caveat:** `q8v3_bk64_qkv_bn64_1024` reports **`64 B` private memory** (the other 7 `q8v3` kernels report `0 B`); it still wins decisively (`0.962 → 0.791 ms`, `-17.8%`).
+- **`loom-test` A/B (`ab_t1.loom`, `rows=125`):** `10/10` PASS (`atol=1e-4` / `1e-3`) + negative control `xfail EXPECT/006`.
+- **`conformer_mm`:** **`6.022 ms` (`71.7%`)** — **`12.30 TFLOP/s` (`28.1%` of `43.8 TFLOP/s` @ 85 W)**, **`54.3 GB/s` (`23.8%` of `228 GB/s` bus)**.
+- **Per-bucket breakdown (`8.397 ms` total):** `conformer_mm` `6.022 ms` (`q8v3_bk64_1024x4096` `1.910`, `q8v3_4096x1024_silu_h16` `1.791`, `q8v3_bk64_qkv_bn64_1024` `0.791`, `q8v3_bk64_1024x1024` `0.554`, `q8v3_bk64_2048x1024` `0.480`, `m16_1024x1024` `0.238`, `q8_2560x1536` `0.141`, `q8_1536x1024` `0.116`), `sscp_and_flatten` `0.954 ms` (`conv0` `0.436`, `conv1_v2` `0.289`, `flatten_wmma` `0.229`), `norm_and_residual` `0.668 ms`, `frontend` `0.333 ms`, `glu_dwconv` `0.238 ms`, `chunked_rpe_attn` `0.182 ms`.
+- **Unprofiled E2E sweep (`OPT_LEVEL=9`):** `audio_1s` `47.6 ms` warm (`47.0` uncached), `audio_2s` `56.1 ms` warm (`215.3`), `audio_5s` `98.1 ms` warm (`246.5`), `audio_10s` `170.0 ms` warm (`323.6`), `img_plus_aud_5s` (`394` ptok, `40` ctok): `ttft=460.5 ms`, `tot=782.9 ms`, solo decode **`121.0 tok/s`**.
+- **Exact Suite B (`probe_q`, `[audio, text]`):** **`real_speech=9/10`**, **`ambient_NO_SPEECH=5/9`** *(3 dog-bark clips accurately reported barking without writing `"no speech"`)* — passes promotion gate.
+
 ## Stop Reasons (`decisions.md` §6) & Promotion Readiness
 
 - **Measured stop reasons (all remaining levers closed or negative-ROI):**
@@ -274,6 +299,5 @@ Unique nonce prefixes defeat prefix caching for honest uncached TTFT:
   - `BN=16` (`1024×4096`): regressed `3.556 → 7.298 ms` (`2.05×` slower); reverted.
   - `BM=64 / BN=32` (`1024×4096`, `1024×1024`): regressed to `15.533 ms` (`m_tiles=2` re-read `B` twice from DRAM); reverted.
   - `sk4` 4-way split-K (`F16A`): regressed `4.194 → 8.220 ms`; reverted.
-  - Non-GEMM tail (`sscp_and_flatten` `0.774 ms`, `norm_and_residual` `0.659 ms`, `glu_dwconv` `0.310 ms`, `frontend` `0.230 ms`, `chunked_rpe_attn` `0.171 ms`): every remaining kernel is `<= 0.327 ms` (`<= 3.3%` share), below meaningful E2E ROI.
-  - Remaining theoretical headroom lies inside `conformer_mm` (`7.701 ms`, `9.62 TFLOP/s` = `22.0%` of `43.8 TFLOP/s`, `42.4 GB/s` = `18.6%` of `228 GB/s`) — e.g., deeper warp-level `WMMA` pipelining or multi-row/fused Conformer FFN if sub-8 ms encoder latency ever matters more than LLM prefill (`~99–292 ms` E2E).
-- **Shadow/canary recommendation:** Ready for opt-in shadow/canary rollout (`feat/gemma4a-q8` @ `84aa537`, `LOOM_AUDIO_INPUT_ENABLED=true`, `LOOM_AUDIO_TRIM_SILENCE=true`) keeping Granite CTC (`~12 ms`) for perimeter triggering and verbatim audit logs.
+  - `T2a/T2b` `SK=2` (`+14.8%` / `+26.7%`), `T3a` `pipeline(2)` (`+2.7%`), `T3b` `64×64` (`+11.6%` / `+20.4%`): all rejected on real-weight HAL.
+- **Shadow/canary recommendation:** Published as `astyrrian1/gemma4-e4b-audio-loom` `main` / `feat/gemma4a-q8` @ `a59ac7a` (`OPT_LEVEL=9`) and approved for Phase 1 live canary rollout (`loom_audio_input_enabled: true`, `loom_audio_trim_silence: true`) keeping Granite CTC (`~12 ms`) for perimeter triggering and verbatim audit logs.
