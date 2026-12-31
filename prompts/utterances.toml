@@ -13,7 +13,7 @@ DOORBELL_AI_LEAVE = "Thank you for stopping by, we are not interested. Take care
 DOORBELL_AI_ASK_REASON = "Could you let me know what brings you by?"
 
 [agent_cues]
-post_notify_tool_note = "Household notified. Confirm briefly and chat naturally while they wait (skip small talk if urgent)."
+post_notify_tool_note = "Household notified. If this is a routine package or food drop-off and no signature or hand-off was requested, thank them warmly, let them know they can leave it by the door, wish them a good day, and call end_session (never say 'while you wait'). Otherwise confirm briefly and chat naturally while they wait (skip small talk if urgent)."
 standby_checkin_cue = "[Event: The visitor is waiting quietly after household notification. Make one warm, natural remark if appropriate, without calling tools.]"
 timeout_goodbye_cue = "[Event: Session ending ({reason}). Speak a brief, warm closing goodbye in your own words matching the local time of day, without calling tools.]"
 door_open_goodbye_cue = "[Event: The front door just opened—someone from the household is stepping out to greet the visitor in person. Gently wind down and exit the conversation in one brief, warm sentence that naturally references what you were just talking about, without calling tools.]"

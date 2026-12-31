@@ -463,11 +463,22 @@ class DoorbellOrchestrator:
         if decision is None:
             return False
         active = self._active
-        if (
+        matched = (
             active is not None
             and active.zone.zone_id == zone.zone_id
             and active.trigger_event_id == f"{source}:{decision.event_id}"
-        ):
+        )
+        self.event_bus.emit(
+            "person_departed",
+            session_id=active.session_id if matched and active is not None else None,
+            zone_id=zone.zone_id,
+            data={
+                "event_id": decision.event_id,
+                "source": source,
+                "had_active_session": matched,
+            },
+        )
+        if matched:
             await self.stop_active_session(reason="person_departed")
             return True
         return False
@@ -488,7 +499,21 @@ class DoorbellOrchestrator:
             return False
         if decision.kind == "person_departed":
             active = self._active
-            if active is not None and active.trigger_event_id == f"frigate:{decision.event_id}":
+            matched = (
+                active is not None
+                and active.trigger_event_id == f"frigate:{decision.event_id}"
+            )
+            self.event_bus.emit(
+                "person_departed",
+                session_id=active.session_id if matched and active is not None else None,
+                zone_id=zone.zone_id,
+                data={
+                    "event_id": decision.event_id,
+                    "source": "frigate",
+                    "had_active_session": matched,
+                },
+            )
+            if matched:
                 await self.stop_active_session(reason="person_departed")
             return False
         ok, _ = await self._start_duplex_session(
@@ -584,13 +609,26 @@ class DoorbellOrchestrator:
         if self._uses_default_door_sensor(zone):
             await self.ha.set_door_open(is_open)
             return
+        prev_open = self._zone_door_open.get(zone.zone_id, False)
         self._zone_door_open[zone.zone_id] = bool(is_open)
         active = self._active
-        if is_open and active is not None and active.zone.zone_id == zone.zone_id:
-            await self.stop_active_session(
-                reason="zone_door_opened",
-                expected_session_id=active.session_id,
-            )
+        if is_open:
+            had_active = active is not None and active.zone.zone_id == zone.zone_id
+            if not prev_open:
+                self.event_bus.emit(
+                    "door_opened",
+                    session_id=active.session_id if had_active and active is not None else None,
+                    zone_id=zone.zone_id,
+                    data={
+                        "source": "door_sensor",
+                        "had_active_session": had_active,
+                    },
+                )
+            if had_active and active is not None:
+                await self.stop_active_session(
+                    reason="zone_door_opened",
+                    expected_session_id=active.session_id,
+                )
 
     async def announce(
         self,
@@ -807,7 +845,7 @@ class DoorbellOrchestrator:
                 )
                 self._record_announce_id(clean_event_id, result)
                 self.event_bus.emit(
-                    "announce_completed",
+                    "announce_executed",
                     zone_id=zone.zone_id,
                     correlation_id=announce_id,
                     data={
@@ -994,6 +1032,16 @@ class DoorbellOrchestrator:
                     session.session_id,
                     self._format_log_text(utterance),
                 )
+                self.event_bus.emit(
+                    "owner_utterance_completed",
+                    session_id=session.session_id,
+                    turn_id=generation_id,
+                    zone_id=session.zone.zone_id,
+                    data={
+                        "end_after_speech": end_after_speech,
+                        "chars": len(utterance),
+                    },
+                )
                 if (
                     end_after_speech
                     and self._active is session
@@ -1070,18 +1118,40 @@ class DoorbellOrchestrator:
         """Gently wind down an active conversation on door open, then release mic/speaker."""
         self.trigger_filter.suppress_currently_active_persons()
         session = self._active
+        default_zone_id = self.resolve_zone(None).zone_id
         if session is None and (self._teardown_future is None or self._teardown_future.done()):
+            self.event_bus.emit(
+                "door_opened",
+                zone_id=default_zone_id,
+                data={"source": "door_sensor", "had_active_session": False},
+            )
             return
         if session is not None and not self._uses_default_door_sensor(session.zone):
+            self.event_bus.emit(
+                "door_opened",
+                zone_id=default_zone_id,
+                data={"source": "door_sensor", "had_active_session": False},
+            )
             return
         if session is not None:
             if session.door_winddown_task is None:
+                self.event_bus.emit(
+                    "door_opened",
+                    session_id=session.session_id,
+                    zone_id=session.zone.zone_id,
+                    data={"source": "door_sensor", "had_active_session": True},
+                )
                 session.door_winddown_task = asyncio.create_task(
                     self._door_open_winddown_and_stop(session)
                 )
             with contextlib.suppress(asyncio.CancelledError):
                 await asyncio.shield(session.door_winddown_task)
             return
+        self.event_bus.emit(
+            "door_opened",
+            zone_id=default_zone_id,
+            data={"source": "door_sensor", "had_active_session": False},
+        )
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(
                 asyncio.shield(self.stop_active_session(reason="front_door_opened")),
@@ -1136,12 +1206,29 @@ class DoorbellOrchestrator:
         trigger_event_id: str,
         extra_context: str = "",
     ) -> tuple[bool, str]:
-        if self.settings.passive_mode or not self._can_start_session_for_zone(zone):
+        if self.settings.passive_mode:
+            return False, "blocked"
+        if not self._can_start_session_for_zone(zone):
+            self.event_bus.emit(
+                "session_rejected",
+                zone_id=zone.zone_id,
+                data={"reason": "blocked", "trigger_reason": trigger_reason},
+            )
             return False, "blocked"
         if "duplex" not in zone.capabilities:
+            self.event_bus.emit(
+                "session_rejected",
+                zone_id=zone.zone_id,
+                data={"reason": "zone_not_duplex_capable", "trigger_reason": trigger_reason},
+            )
             return False, "zone_not_duplex_capable"
         if self._readiness_verifier is not None and not await self._readiness_verifier():
             LOGGER.error("Refusing to start doorbell session: Loom/AEC provenance check failed")
+            self.event_bus.emit(
+                "session_rejected",
+                zone_id=zone.zone_id,
+                data={"reason": "not_ready", "trigger_reason": trigger_reason},
+            )
             return False, "not_ready"
 
         preempted = False
@@ -1173,6 +1260,16 @@ class DoorbellOrchestrator:
                         )
                     if self._current_active() is not None:
                         self._duplex_swapping = False
+                        self.event_bus.emit(
+                            "session_rejected",
+                            session_id=active_sid,
+                            zone_id=zone.zone_id,
+                            data={
+                                "reason": "preemption_timeout",
+                                "trigger_reason": trigger_reason,
+                                "active_session_id": active_sid,
+                            },
+                        )
                         return False, "preemption_timeout"
                     self.event_bus.emit(
                         "zone_preempted",
@@ -1186,6 +1283,16 @@ class DoorbellOrchestrator:
                     )
                     preempted = True
                 else:
+                    self.event_bus.emit(
+                        "session_rejected",
+                        session_id=active_sid,
+                        zone_id=zone.zone_id,
+                        data={
+                            "reason": "busy_higher_or_equal_priority",
+                            "trigger_reason": trigger_reason,
+                            "active_session_id": active_sid,
+                        },
+                    )
                     return False, "busy_higher_or_equal_priority"
 
             try:
@@ -1482,6 +1589,19 @@ class DoorbellOrchestrator:
                 "urgent": notification.urgent,
             },
         )
+        notif_data: dict[str, Any] = {"urgent": bool(notification.urgent)}
+        if notification.visitor_name:
+            notif_data["visitor_name"] = notification.visitor_name
+        if notification.affiliation:
+            notif_data["affiliation"] = notification.affiliation
+        if notification.purpose:
+            notif_data["purpose"] = notification.purpose
+        self.event_bus.emit(
+            "notification_dispatched",
+            session_id=session.session_id,
+            zone_id=session.zone.zone_id,
+            data=notif_data,
+        )
         LOGGER.info(
             "Dispatching household notification on %s (visitor=%s, purpose=%s, home_count=%d)",
             session.session_id,
@@ -1558,11 +1678,26 @@ class DoorbellOrchestrator:
                 session.speaker_queue.flush_generation_tail(generation_id=gen_id)
                 if result.assistant_reply:
                     self._record_transcript_line(session, f"Agent: {result.assistant_reply}")
+                elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+                self.event_bus.emit(
+                    "live_vision_greeting_completed",
+                    session_id=session.session_id,
+                    turn_id=gen_id,
+                    zone_id=session.zone.zone_id,
+                    data={
+                        "elapsed_ms": elapsed_ms,
+                        "person_detected": person_detected,
+                        "snap_bytes": len(snap) if snap else 0,
+                        "ttft_ms": round(result.llm_ttft_seconds * 1000.0, 1),
+                        "first_audio_ms": round(result.first_audio_seconds * 1000.0, 1),
+                        "chars": len(result.assistant_reply or ""),
+                    },
+                )
                 LOGGER.info(
                     "Live vision greeting gen=%d on %s in %.0fms (person_detected=%s, snap=%dB, ttft=%.0fms, first_audio=%.0fms): %s",
                     gen_id,
                     session.session_id,
-                    (time.perf_counter() - t0) * 1000.0,
+                    elapsed_ms,
                     person_detected,
                     len(snap) if snap else 0,
                     result.llm_ttft_seconds * 1000.0,

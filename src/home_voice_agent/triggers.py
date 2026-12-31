@@ -190,22 +190,51 @@ class DoorbellTriggerFilter:
 
 
 class FrigateMqttListener:
-    """Async bridge forwarding Frigate MQTT person events to DoorbellOrchestrator."""
+    """Async bridge for Frigate MQTT person events and optional lifecycle event publishing."""
 
     def __init__(
         self,
         *,
         settings: Settings,
         on_event_payload: Callable[[dict[str, Any]], Coroutine[Any, Any, Any]],
+        availability_topic: str = "",
     ) -> None:
         self.settings = settings
         self._on_event_payload = on_event_payload
+        self.availability_topic = (availability_topic or "").strip()
         self._client: mqtt.Client | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
 
+    def publish(self, topic: str, payload: str, *, retain: bool = False, qos: int = 0) -> bool:
+        """Publish a message safely without raising when disconnected or uninitialized."""
+        client = self._client
+        if client is None or not topic:
+            return False
+        try:
+            is_connected = getattr(client, "is_connected", None)
+            if callable(is_connected) and not is_connected():
+                return False
+            info = client.publish(topic, payload, qos=qos, retain=retain)
+            rc = getattr(info, "rc", mqtt.MQTT_ERR_SUCCESS)
+            if rc != mqtt.MQTT_ERR_SUCCESS:
+                LOGGER.debug("MQTT publish failed for %s (rc=%s)", topic, rc)
+                return False
+            return True
+        except Exception as exc:
+            LOGGER.debug("MQTT publish error for %s: %s", topic, exc)
+            return False
+
     async def start(self) -> None:
-        if self.settings.passive_mode or not self.settings.frigate_mqtt_host.strip():
-            LOGGER.info("Frigate MQTT listener disabled (passive_mode or empty FRIGATE_MQTT_HOST)")
+        frigate_topic = self.settings.frigate_mqtt_topic.strip()
+        has_events_pub = bool(self.settings.mqtt_events_enabled)
+        if (
+            self.settings.passive_mode
+            or not self.settings.frigate_mqtt_host.strip()
+            or (not frigate_topic and not has_events_pub)
+        ):
+            LOGGER.info(
+                "Frigate MQTT listener disabled (passive_mode, empty FRIGATE_MQTT_HOST, or no subscribe/publish enabled)"
+            )
             return
         self._loop = asyncio.get_running_loop()
         client = mqtt.Client(CallbackAPIVersion.VERSION2, client_id="home-voice-agent")
@@ -216,16 +245,27 @@ class FrigateMqttListener:
                 else ""
             )
             client.username_pw_set(self.settings.frigate_mqtt_username, pwd)
+        if self.availability_topic:
+            client.will_set(self.availability_topic, "offline", qos=1, retain=True)
 
         def _on_connect(c: mqtt.Client, _ud: Any, _flags: Any, rc: Any, _props: Any = None) -> None:
             if rc == 0:
-                c.subscribe(self.settings.frigate_mqtt_topic, qos=0)
-                LOGGER.info(
-                    "Connected to Frigate MQTT broker %s:%d; subscribed to %s",
-                    self.settings.frigate_mqtt_host,
-                    self.settings.frigate_mqtt_port,
-                    self.settings.frigate_mqtt_topic,
-                )
+                if frigate_topic:
+                    c.subscribe(frigate_topic, qos=0)
+                    LOGGER.info(
+                        "Connected to Frigate MQTT broker %s:%d; subscribed to %s",
+                        self.settings.frigate_mqtt_host,
+                        self.settings.frigate_mqtt_port,
+                        frigate_topic,
+                    )
+                else:
+                    LOGGER.info(
+                        "Connected to MQTT broker %s:%d in publish-only mode",
+                        self.settings.frigate_mqtt_host,
+                        self.settings.frigate_mqtt_port,
+                    )
+                if self.availability_topic:
+                    c.publish(self.availability_topic, "online", qos=1, retain=True)
             else:
                 LOGGER.warning(
                     "Frigate MQTT connection failed on %s:%d (rc=%s)",
@@ -252,6 +292,23 @@ class FrigateMqttListener:
         client = self._client
         self._client = None
         if client is not None:
+            if self.availability_topic:
+                with contextlib.suppress(Exception):
+                    is_connected = getattr(client, "is_connected", None)
+                    connected = is_connected() if callable(is_connected) else True
+                    if connected:
+                        info = client.publish(
+                            self.availability_topic,
+                            "offline",
+                            qos=1,
+                            retain=True,
+                        )
+                        wait_for_publish = getattr(info, "wait_for_publish", None)
+                        if (
+                            getattr(info, "rc", mqtt.MQTT_ERR_SUCCESS) == mqtt.MQTT_ERR_SUCCESS
+                            and callable(wait_for_publish)
+                        ):
+                            await asyncio.to_thread(wait_for_publish, timeout=0.5)
             with contextlib.suppress(Exception):
                 client.loop_stop()
                 client.disconnect()

@@ -109,7 +109,9 @@ def test_vision_and_system_prompts_enable_post_notify_smalltalk_and_frame_observ
                 override_visitor_text="Hi, stopping by to visit.",
             )
             assert r1.notification is not None
-            assert captured_tool_msgs[0]["mode"] == "post_notify_smalltalk"
+            assert captured_tool_msgs[0]["mode"] == "post_notify"
+            assert "drop-off" in str(captured_tool_msgs[0]["note"]).lower()
+            assert "signature" in str(captured_tool_msgs[0]["note"]).lower()
 
             # Second duplicate notify_occupants attempt gets already_notified_earlier status
             await engine.run_visitor_turn(
@@ -125,6 +127,264 @@ def test_vision_and_system_prompts_enable_post_notify_smalltalk_and_frame_observ
             await engine.aclose()
 
     asyncio.run(_check_tool_cue())
+
+
+def test_package_delivery_drop_and_go_prompts_and_closing_after_notify() -> None:
+    catalog = load_prompt_catalog()
+    rendered_sys = build_system_prompt(LoomSessionContext(session_id="pkg-drop-go"))
+    sys_lower = rendered_sys.lower()
+    assert "drop-and-go" in sys_lower
+    assert "signature" in sys_lower
+    assert "amazon" in sys_lower
+    assert "end_session" in sys_lower
+    note_lower = catalog.post_notify_tool_note.lower()
+    assert "drop-off" in note_lower
+    assert "signature" in note_lower
+    assert "end_session" in note_lower
+
+    # Live vision greeting stays neutral; Step-2 / inline-KV handle drop-and-go & urgent precedence
+    async def _check_live_vision_and_closing() -> None:
+        captured_user_prompts: list[str] = []
+        captured_tool_msgs: list[dict[str, object]] = []
+        captured_inline_tool_notes: list[str] = []
+        scenario: dict[str, object] = {
+            "step2_end": False,
+            "urgent": False,
+            "inline": False,
+            "inline_end": False,
+            "inline_urgent": False,
+        }
+
+        def _handler(req: httpx.Request) -> httpx.Response:
+            if req.url.path == "/v1/audio/speech":
+                return httpx.Response(200, content=b"\x04\x00" * 960)
+            if req.url.path == "/v1/chat/completions":
+                body = json.loads(req.content.decode("utf-8"))
+                last_msg = body["messages"][-1]
+                if isinstance(last_msg.get("content"), list):
+                    for part in last_msg["content"]:
+                        if part.get("type") == "text":
+                            captured_user_prompts.append(part["text"])
+                    sse = (
+                        b'data: {"choices":[{"delta":{"content":"Hi there! May I ask your name and how I can help?"}}]}\n\n'
+                        b"data: [DONE]\n\n"
+                    )
+                    return httpx.Response(
+                        200, headers={"content-type": "text/event-stream"}, content=sse
+                    )
+                if last_msg["role"] == "user" and str(last_msg.get("content") or "").startswith(
+                    "[Tool result:"
+                ):
+                    captured_inline_tool_notes.append(str(last_msg["content"]))
+                    sse = (
+                        b'data: {"choices":[{"delta":{"content":"Thanks, leave it by the door and have a good one!"}}]}\n\n'
+                        b"data: [DONE]\n\n"
+                    )
+                    return httpx.Response(
+                        200, headers={"content-type": "text/event-stream"}, content=sse
+                    )
+                if last_msg["role"] == "tool":
+                    for msg in body["messages"]:
+                        if msg.get("role") == "tool" and msg.get("name") == "notify_occupants":
+                            captured_tool_msgs.append(json.loads(msg["content"]))
+                    if scenario["step2_end"]:
+                        sse = (
+                            b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"e2","function":{"name":"end_session","arguments":"{\\"reason\\":\\"package_drop_off\\"}"}}],"content":"Thanks, leave it by the door and have a good one!"}}]}\n\n'
+                            b"data: [DONE]\n\n"
+                        )
+                    else:
+                        sse = (
+                            b'data: {"choices":[{"delta":{"content":"Thanks, leave it by the door and have a great day!"}}]}\n\n'
+                            b"data: [DONE]\n\n"
+                        )
+                    return httpx.Response(
+                        200, headers={"content-type": "text/event-stream"}, content=sse
+                    )
+                if scenario["inline"]:
+                    inline_parts = [
+                        json.dumps(
+                            {
+                                "name": "notify_occupants",
+                                "purpose": "Package delivery",
+                                "urgent": bool(scenario["inline_urgent"]),
+                            }
+                        )
+                    ]
+                    if scenario["inline_end"]:
+                        inline_parts.append(
+                            json.dumps({"name": "end_session", "reason": "package_drop_off"})
+                        )
+                    raw_inline = "\n".join(inline_parts)
+                    sse = (
+                        "data: "
+                        + json.dumps({"choices": [{"delta": {"content": raw_inline}}]})
+                        + "\n\n"
+                        "data: [DONE]\n\n"
+                    ).encode("utf-8")
+                    return httpx.Response(
+                        200, headers={"content-type": "text/event-stream"}, content=sse
+                    )
+                tcs = [
+                    {
+                        "index": 0,
+                        "id": "c1",
+                        "function": {
+                            "name": "notify_occupants",
+                            "arguments": json.dumps(
+                                {
+                                    "purpose": "Package delivery",
+                                    "urgent": bool(scenario["urgent"]),
+                                }
+                            ),
+                        },
+                    }
+                ]
+                if not scenario["step2_end"]:
+                    tcs.append(
+                        {
+                            "index": 1,
+                            "id": "c2",
+                            "function": {
+                                "name": "end_session",
+                                "arguments": json.dumps({"reason": "package_drop_off"}),
+                            },
+                        }
+                    )
+                sse = (
+                    "data: " + json.dumps({"choices": [{"delta": {"tool_calls": tcs}}]}) + "\n\n"
+                    "data: [DONE]\n\n"
+                ).encode("utf-8")
+                return httpx.Response(
+                    200, headers={"content-type": "text/event-stream"}, content=sse
+                )
+            return httpx.Response(200, json={})
+
+        cfg = Settings(loom_lock_path=LOCK_PATH, live_vision_greeting=True)
+        engine = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(_handler),
+        )
+        try:
+            # 1) Live vision greeting remains neutral (no package priming / de-biasing preserved)
+            ctx1 = LoomSessionContext(session_id="pkg-live-1")
+            await engine.run_live_vision_greeting(
+                ctx=ctx1,
+                snapshot_jpeg=b"\xff\xd8\xff\xe0test\xff\xd9",
+                person_detected=True,
+                generation_id=1,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+            )
+            assert captured_user_prompts
+            vp_lower = captured_user_prompts[0].lower()
+            assert "package" not in vp_lower
+            assert "leave it by the door" not in vp_lower
+            assert "ask their name and how you can help" in vp_lower
+
+            # 2) Same-turn notify_occupants + end_session uses closing_after_notify mode
+            r_same = await engine.run_visitor_turn(
+                ctx=ctx1,
+                pcm16_16k=b"",
+                generation_id=2,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+                override_visitor_text="Got a package.",
+            )
+            assert r_same.notification is not None
+            assert r_same.end_session_requested is True
+            assert captured_tool_msgs[0]["mode"] == "closing_after_notify"
+            assert "do not tell them to wait" in str(captured_tool_msgs[0]["note"]).lower()
+            assert "while they wait" not in str(captured_tool_msgs[0]["note"]).lower()
+
+            # 3) Step-2 end_session after routine package notify_occupants receives post_notify_tool_note
+            scenario["step2_end"] = True
+            ctx2 = LoomSessionContext(session_id="pkg-step2-1")
+            r_step2 = await engine.run_visitor_turn(
+                ctx=ctx2,
+                pcm16_16k=b"",
+                generation_id=1,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+                override_visitor_text="Amazon delivery.",
+            )
+            assert r_step2.notification is not None
+            assert r_step2.end_session_requested is True
+            assert captured_tool_msgs[-1]["mode"] == "post_notify"
+            assert captured_tool_msgs[-1]["note"] == catalog.post_notify_tool_note
+
+            # 4) urgent=True + end_session=True keeps urgent_standby precedence
+            scenario["step2_end"] = False
+            scenario["urgent"] = True
+            ctx_urgent = LoomSessionContext(session_id="pkg-urgent-1")
+            r_urgent = await engine.run_visitor_turn(
+                ctx=ctx_urgent,
+                pcm16_16k=b"",
+                generation_id=1,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+                override_visitor_text="Emergency delivery, need help now.",
+            )
+            assert r_urgent.notification is not None
+            assert r_urgent.notification.urgent is True
+            assert r_urgent.end_session_requested is True
+            assert captured_tool_msgs[-1]["mode"] == "urgent_standby"
+
+            # 5) preserve_inline_kv=True Step-2 modes (closing_after_notify, post_notify, urgent_standby)
+            scenario["urgent"] = False
+            scenario["inline"] = True
+
+            scenario["inline_end"] = True
+            scenario["inline_urgent"] = False
+            ctx_kv_close = LoomSessionContext(session_id="pkg-kv-close")
+            r_kv_close = await engine.run_visitor_turn(
+                ctx=ctx_kv_close,
+                pcm16_16k=b"",
+                generation_id=1,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+                override_visitor_text="Leaving a box.",
+            )
+            assert r_kv_close.notification is not None
+            assert r_kv_close.end_session_requested is True
+            assert "mode=closing_after_notify" in captured_inline_tool_notes[-1]
+            assert "do not tell them to wait" in captured_inline_tool_notes[-1].lower()
+
+            scenario["inline_end"] = False
+            scenario["inline_urgent"] = False
+            ctx_kv_post = LoomSessionContext(session_id="pkg-kv-post")
+            r_kv_post = await engine.run_visitor_turn(
+                ctx=ctx_kv_post,
+                pcm16_16k=b"",
+                generation_id=1,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+                override_visitor_text="Got a delivery that needs a signature.",
+            )
+            assert r_kv_post.notification is not None
+            assert r_kv_post.end_session_requested is False
+            assert "mode=post_notify" in captured_inline_tool_notes[-1]
+            assert catalog.post_notify_tool_note in captured_inline_tool_notes[-1]
+
+            scenario["inline_end"] = True
+            scenario["inline_urgent"] = True
+            ctx_kv_urgent = LoomSessionContext(session_id="pkg-kv-urgent")
+            r_kv_urgent = await engine.run_visitor_turn(
+                ctx=ctx_kv_urgent,
+                pcm16_16k=b"",
+                generation_id=1,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+                override_visitor_text="Urgent medical parcel.",
+            )
+            assert r_kv_urgent.notification is not None
+            assert r_kv_urgent.notification.urgent is True
+            assert r_kv_urgent.end_session_requested is True
+            assert "mode=urgent_standby" in captured_inline_tool_notes[-1]
+        finally:
+            await engine.aclose()
+
+    asyncio.run(_check_live_vision_and_closing())
 
 
 def test_post_notify_idle_timeout_keeps_session_open_for_owner_actions_then_auto_closes() -> None:

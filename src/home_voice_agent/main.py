@@ -31,6 +31,7 @@ from .loom_lock import LoomProvenanceError, load_loom_lock, verify_live_loom_mod
 from .loom_text import MAX_TONE_INSTRUCTION_CHARS
 from .media_transports import build_zone_transport
 from .metrics import AgentMetrics
+from .mqtt_events import MqttEventPublisher
 from .observability import EventBus, _scrub_string
 from .orchestrator import DoorbellOrchestrator
 from .ports import CONTEXT_KEY_PATTERN, HomePlatform, MediaTransport, VoiceEngine
@@ -643,16 +644,30 @@ def create_app(
             zones=zones,
             zone_bridges=zone_bridges,
         )
+        mqtt_events_active = cfg.mqtt_events_enabled and not cfg.passive_mode
         mqtt_listener = FrigateMqttListener(
             settings=cfg,
             on_event_payload=orchestrator.handle_frigate_event,
+            availability_topic=(
+                cfg.mqtt_events_availability_topic if mqtt_events_active else ""
+            ),
         )
+        mqtt_publisher: MqttEventPublisher | None = None
+        if mqtt_events_active:
+            mqtt_publisher = MqttEventPublisher(
+                publisher=mqtt_listener,
+                topic_prefix=cfg.mqtt_events_topic_prefix,
+                include_text=cfg.mqtt_events_include_text,
+            )
+            event_bus.add_sink(mqtt_publisher.handle_event)
         onvif_listener = OnvifButtonListener(
             settings=cfg,
             on_button_pressed=lambda ev_id: orchestrator.handle_button_press(event_id=ev_id),
         )
         app_instance.state.orchestrator = orchestrator
         app_instance.state.platform = platform
+        app_instance.state.mqtt_listener = mqtt_listener
+        app_instance.state.mqtt_publisher = mqtt_publisher
         warm_task = asyncio.create_task(orchestrator.warm_greeting_cache())
         prefix_warm_task: asyncio.Task[bool] | None = None
         if cfg.inference_backend == "loom" and isinstance(engine, LoomConversationEngine):
@@ -670,8 +685,10 @@ def create_app(
                     with contextlib.suppress(asyncio.CancelledError):
                         await bg
             await onvif_listener.stop()
-            await mqtt_listener.stop()
             await orchestrator.stop_active_session(reason="app_shutdown")
+            if mqtt_publisher is not None:
+                event_bus.remove_sink(mqtt_publisher.handle_event)
+            await mqtt_listener.stop()
             await aec_pool.close()
             for bridge in zone_bridges.values():
                 await bridge.aclose()

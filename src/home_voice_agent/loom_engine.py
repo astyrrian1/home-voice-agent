@@ -1629,16 +1629,19 @@ class LoomConversationEngine:
                     fn_name = tc["function"]["name"]
                     if fn_name == "notify_occupants":
                         is_urgent = notification is not None and notification.urgent
-                        mode = "urgent_standby" if is_urgent else "post_notify_smalltalk"
+                        if is_urgent:
+                            mode = "urgent_standby"
+                            note = "Household urgently alerted. Acknowledge briefly and calmly; do NOT make light small talk."
+                        elif end_requested:
+                            mode = "closing_after_notify"
+                            note = "Household notified and session ending. Give a brief, warm closing thank-you and farewell (do NOT tell them to wait)."
+                        else:
+                            mode = "post_notify"
+                            note = catalog.post_notify_tool_note
                         st = (
                             "already_notified_earlier"
                             if was_already_notified
                             else "household_notified"
-                        )
-                        note = (
-                            "Household urgently alerted. Acknowledge briefly and calmly; do NOT make light small talk."
-                            if is_urgent
-                            else catalog.post_notify_tool_note
                         )
                         statuses.append(f"{fn_name}: ok ({st}, mode={mode}). {note}")
                     else:
@@ -1666,6 +1669,15 @@ class LoomConversationEngine:
                     fn_name = tc["function"]["name"]
                     if fn_name == "notify_occupants":
                         is_urgent = notification is not None and notification.urgent
+                        if is_urgent:
+                            mode = "urgent_standby"
+                            note = "Household urgently alerted. Acknowledge briefly and calmly; do NOT make light small talk."
+                        elif end_requested:
+                            mode = "closing_after_notify"
+                            note = "Household notified and session ending. Give a brief, warm closing thank-you and farewell (do NOT tell them to wait)."
+                        else:
+                            mode = "post_notify"
+                            note = catalog.post_notify_tool_note
                         tool_payload: dict[str, Any] = {
                             "ok": True,
                             "status": (
@@ -1673,12 +1685,8 @@ class LoomConversationEngine:
                                 if was_already_notified
                                 else "household_notified"
                             ),
-                            "mode": "urgent_standby" if is_urgent else "post_notify_smalltalk",
-                            "note": (
-                                "Household urgently alerted. Acknowledge briefly and calmly; do NOT make light small talk."
-                                if is_urgent
-                                else catalog.post_notify_tool_note
-                            ),
+                            "mode": mode,
+                            "note": note,
                         }
                     else:
                         tool_payload = {"ok": True, "status": "ending_session"}
@@ -1891,7 +1899,11 @@ class LoomConversationEngine:
                                         "mode": (
                                             "urgent_standby"
                                             if is_urgent
-                                            else "post_notify_smalltalk"
+                                            else (
+                                                "closing_after_notify"
+                                                if end_requested
+                                                else "post_notify"
+                                            )
                                         ),
                                     }
                                 ),

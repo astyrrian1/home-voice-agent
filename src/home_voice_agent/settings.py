@@ -299,6 +299,17 @@ class Settings(BaseSettings):
     )
     # Optional append-only JSONL sink for observability events (empty = memory/SSE only)
     event_log_path: str = Field(default="", validation_alias="EVENT_LOG_PATH")
+    # Optional MQTT lifecycle event publishing (reuses FRIGATE_MQTT_* broker connection)
+    mqtt_events_enabled: bool = Field(default=False, validation_alias="MQTT_EVENTS_ENABLED")
+    mqtt_events_topic_prefix: str = Field(
+        default="home_voice_agent/events", validation_alias="MQTT_EVENTS_TOPIC_PREFIX"
+    )
+    mqtt_events_availability_topic: str = Field(
+        default="home_voice_agent/status", validation_alias="MQTT_EVENTS_AVAILABILITY_TOPIC"
+    )
+    mqtt_events_include_text: bool = Field(
+        default=False, validation_alias="MQTT_EVENTS_INCLUDE_TEXT"
+    )
     # Privacy: keep raw conversation text out of INFO logs unless explicitly opted in
     log_conversation_text: bool = Field(default=False, validation_alias="LOG_CONVERSATION_TEXT")
     # Vision snapshot settle, width cap, standby age-gated refresh & button-session empty-porch cleanup

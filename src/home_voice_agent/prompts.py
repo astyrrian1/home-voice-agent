@@ -72,8 +72,8 @@ CONCIERGE_TOOLS: list[dict[str, Any]] = [
         "function": {
             "name": "end_session",
             "description": (
-                "End the doorbell conversation politely whenever the visit concludes (goodbye, drop-off complete, "
-                "wrong address, or declined solicitor)."
+                "End the doorbell conversation politely whenever the visit concludes (routine package drop-off "
+                "unless a signature or hand-off is requested, goodbye, wrong address, or declined solicitor)."
             ),
             "parameters": {
                 "type": "object",

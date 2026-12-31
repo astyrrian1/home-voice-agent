@@ -12,6 +12,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,7 +40,11 @@ _SENSITIVE_KEY_FRAGMENTS: tuple[str, ...] = (
 
 _SAFE_METRIC_SUFFIXES: tuple[str, ...] = ("_ms", "_seconds", "_count")
 _BEARER_RE = re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]+")
+_BASIC_RE = re.compile(r"(?i)\b(basic)\s+[A-Za-z0-9._~+/=-]+")
 _URL_AUTH_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@")
+_QUERY_SECRET_RE = re.compile(
+    r"(?i)([?&](?:token|access_token|api_?key|key|password|secret|sig|signature)=)[^&\s]+"
+)
 
 
 class SubscriberLimitError(RuntimeError):
@@ -52,7 +57,9 @@ def _utc_now_iso() -> str:
 
 def _scrub_string(value: str) -> str:
     scrubbed = _BEARER_RE.sub(r"\1 [REDACTED]", value)
-    return _URL_AUTH_RE.sub(r"\1[REDACTED]@", scrubbed)
+    scrubbed = _BASIC_RE.sub(r"\1 [REDACTED]", scrubbed)
+    scrubbed = _URL_AUTH_RE.sub(r"\1[REDACTED]@", scrubbed)
+    return _QUERY_SECRET_RE.sub(r"\1[REDACTED]", scrubbed)
 
 
 def _is_sensitive_key(key: str) -> bool:
@@ -120,6 +127,8 @@ class ObservabilityEvent:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "schema_version": 1,
+            "source": "home_voice_agent",
             "seq": self.seq,
             "ts_utc": self.ts_utc,
             "correlation_id": self.correlation_id,
@@ -246,11 +255,24 @@ class EventBus:
         self._subscriber_queue_size = max(1, int(subscriber_queue_size))
         self.max_subscribers = max(1, int(max_subscribers))
         self._subscribers: list[_Subscriber] = []
+        self._sinks: list[Callable[[ObservabilityEvent], None]] = []
+        self._sinks_lock = threading.Lock()
         self._seq: int = 0
         self.dropped_count: int = 0
         self._writer: _AsyncJsonlWriter | None = (
             _AsyncJsonlWriter(Path(event_log_path.strip())) if event_log_path.strip() else None
         )
+
+    def add_sink(self, callback: Callable[[ObservabilityEvent], None]) -> None:
+        """Register a thread-safe, non-blocking event sink invoked on every emit()."""
+        with self._sinks_lock:
+            if callback not in self._sinks:
+                self._sinks.append(callback)
+
+    def remove_sink(self, callback: Callable[[ObservabilityEvent], None]) -> None:
+        """Unregister a previously added event sink (no-op if absent)."""
+        with self._sinks_lock:
+            self._sinks = [sink for sink in self._sinks if sink is not callback]
 
     @property
     def subscriber_count(self) -> int:
@@ -302,6 +324,14 @@ class EventBus:
                 sub.queue.put_nowait(event)
             except asyncio.QueueFull:
                 self.dropped_count += 1
+
+        with self._sinks_lock:
+            sinks = list(self._sinks)
+        for sink in sinks:
+            try:
+                sink(event)
+            except Exception:
+                LOGGER.warning("EventBus sink %r raised on %s", sink, event.event_type, exc_info=True)
         return event
 
     def record_session_started(
