@@ -28,7 +28,7 @@ class _AsyncChunkStream(httpx.AsyncByteStream):
 
 
 def test_extract_ready_clause_splits_first_sentence_early_and_blocks_tool_leaks() -> None:
-    # First clause flushes early at sentence/semicolon boundary (>= 28 chars)
+    # First clause flushes early at sentence/semicolon boundary (>= 14 chars)
     clause, rem = extract_ready_clause(
         "The household has been notified; I hope you enjoy the afternoon.",
         is_first_clause=True,
@@ -89,7 +89,7 @@ def test_extract_ready_clause_splits_first_sentence_early_and_blocks_tool_leaks(
     assert clause8 == "I understand, but I must ask"
     assert rem8 == "if there is anything I can help you with regarding a delivery."
 
-    # Hard fallback (>=56 chars with no punctuation or conjunction) still splits on a word boundary
+    # Hard fallback (>=76 chars with no punctuation or conjunction) still splits on a word boundary
     clause9, rem9 = extract_ready_clause(
         "Please wait outside on the front steps near the porch light while someone checks",
         is_first_clause=True,
@@ -144,11 +144,25 @@ def test_midstream_completed_inline_json_tool_streams_reply_immediately_and_reco
     assert notif.purpose == "FedEx parcel"
     assert end_req is False
 
-    # Trailing incomplete JSON object prevents stripping while a second '{' remains
+    # Trailing incomplete JSON object prevents stripping and holds notification until complete
     mixed = '{"name":"notify_occupants","purpose":"Parcel"} Next {"pending":'
-    m_stripped, m_notif, _ = extract_completed_inline_tool_prefix(mixed)
-    assert m_stripped == mixed
-    assert m_notif is not None
+    assert extract_completed_inline_tool_prefix(mixed) == (mixed, None, False)
+
+    # Markdown-fenced inline JSON tool unwraps cleanly without leaking "json" or backticks
+    fenced = '```json\n{"name":"notify_occupants","purpose":"Delivery"}\n```\nI will let them know.'
+    f_stripped, f_notif, f_end = extract_completed_inline_tool_prefix(fenced)
+    assert f_stripped == "I will let them know."
+    assert f_notif is not None
+    assert f_notif.purpose == "Delivery"
+    assert f_end is False
+
+    # Incomplete markdown fence holds safely without emitting "json"
+    open_fenced = '```json\n{"name":"notify_occupants","purpose":"Delivery"}\nNext text.'
+    assert extract_completed_inline_tool_prefix(open_fenced) == (open_fenced, None, False)
+
+    # stay_silent mid-stream is never stripped so silent rollback stays intact
+    silent_call = '{"name":"stay_silent","reason":"passerby"} Trailing words.'
+    assert extract_completed_inline_tool_prefix(silent_call) == (silent_call, None, False)
 
     tts_inputs: list[str] = []
     notified_before_stream_end: list[bool] = []

@@ -656,6 +656,20 @@ def test_phonetic_replacements_and_multivoice_tone_routing() -> None:
         == "Welcome to Oakdale, ohk, and Ohk Layn."
     )
     assert apply_phonetic_replacements("Say foo", {"foo": r"\1bar"}) == r"Say \1bar"
+    # Single-pass replacement prevents cascading re-matches on overlapping keys
+    assert (
+        apply_phonetic_replacements("Welcome to Harbor bor.", {"Harbor": "HAR-bor", "bor": "buh"})
+        == "Welcome to HAR-bor buh."
+    )
+    # Direct callers passing mixed-case keys still route cleanly
+    assert resolve_tts_tone_routing(
+        "Friendly",
+        supports_instructions=False,
+        tone_voices={"Friendly": "warm_voice"},
+        tone_atempo={"FRIENDLY": 1.07},
+        base_voice="default_voice",
+        base_atempo=1.0,
+    ) == ("warm_voice", 1.07)
 
     # Tone routing only engages when supports_instructions is False
     assert resolve_tts_tone_routing(

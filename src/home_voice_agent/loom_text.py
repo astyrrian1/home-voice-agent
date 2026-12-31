@@ -481,7 +481,10 @@ def extract_completed_inline_tool_prefix(
     """Strip strictly valid, complete inline JSON tool objects mid-stream without touching partial braces."""
     if not raw_text or "{" not in raw_text or "}" not in raw_text:
         return raw_text, None, False
-    unwrapped = raw_text.replace('<|"|>', '"')
+    if has_inline_stay_silent_call(raw_text):
+        # Never strip stay_silent mid-stream so run_agent_event keeps first_audio_sec=None and rolls back.
+        return raw_text, None, False
+    unwrapped = _FENCED_JSON_TOOL_RE.sub(r"\1", raw_text).replace('<|"|>', '"')
     decoder = json.JSONDecoder()
     out_parts: list[str] = []
     notification: OccupantNotification | None = None
@@ -515,7 +518,9 @@ def extract_completed_inline_tool_prefix(
                 or ""
             ).strip()
             nested_args = parsed.get("arguments") or parsed.get("parameters")
-        if fn_name not in {"notify_occupants", "end_session", "stay_silent"}:
+        if fn_name == "stay_silent":
+            return raw_text, None, False
+        if fn_name not in {"notify_occupants", "end_session"}:
             idx = brace_idx + 1
             continue
         kwargs: dict[str, str] = {}
@@ -557,8 +562,13 @@ def extract_completed_inline_tool_prefix(
         return raw_text, None, False
     out_parts.append(unwrapped[cursor:])
     stripped = "".join(out_parts)
-    if "{" in stripped or "}" in stripped or any(m in stripped for m in _INLINE_TOOL_MARKERS):
-        return raw_text, notification, end_requested
+    if (
+        "{" in stripped
+        or "}" in stripped
+        or "```" in stripped
+        or any(m in stripped for m in _INLINE_TOOL_MARKERS)
+    ):
+        return raw_text, None, False
     return stripped.lstrip(), notification, end_requested
 
 
@@ -726,33 +736,28 @@ def has_stay_silent_tool_call(tool_accum: dict[int, dict[str, str]]) -> bool:
 
 
 def apply_phonetic_replacements(text: str, replacements: dict[str, str]) -> str:
-    """Apply case-insensitive word-boundary phonetic replacements for non-IPA TTS engines."""
+    """Apply single-pass case-insensitive word-boundary phonetic replacements for non-IPA TTS engines."""
     if not text or not replacements:
         return text
-    items = sorted(
-        (
-            (str(word).strip(), str(rep).strip())
-            for word, rep in replacements.items()
-            if str(word).strip() and str(rep).strip()
-        ),
-        key=lambda pair: len(pair[0]),
-        reverse=True,
-    )
-    if not items:
+    lookup: dict[str, str] = {}
+    ordered_words: list[str] = []
+    for word, rep in replacements.items():
+        clean_word = str(word).strip()
+        clean_rep = str(rep).strip()
+        if not clean_word or not clean_rep:
+            continue
+        key = clean_word.lower()
+        if key not in lookup:
+            lookup[key] = clean_rep
+            ordered_words.append(clean_word)
+    if not ordered_words:
         return text
-    out = text
-    for clean_word, clean_rep in items:
-
-        def _replace(_match: re.Match[str], target: str = clean_rep) -> str:
-            return target
-
-        out = re.sub(
-            rf"\b{re.escape(clean_word)}\b",
-            _replace,
-            out,
-            flags=re.IGNORECASE,
-        )
-    return out
+    ordered_words.sort(key=len, reverse=True)
+    pattern = re.compile(
+        r"\b(?:" + "|".join(re.escape(w) for w in ordered_words) + r")\b",
+        flags=re.IGNORECASE,
+    )
+    return pattern.sub(lambda m: lookup[m.group(0).lower()], text)
 
 
 def resolve_tts_tone_routing(
@@ -771,24 +776,31 @@ def resolve_tts_tone_routing(
     if not cue:
         return base_voice, base_atempo
 
+    norm_voices = {
+        str(k).strip().lower(): v for k, v in tone_voices.items() if str(k).strip()
+    }
+    norm_atempo = {
+        str(k).strip().lower(): v for k, v in tone_atempo.items() if str(k).strip()
+    }
+
     voice = base_voice
-    if tone_voices:
-        matched_voice = tone_voices.get(cue)
+    if norm_voices:
+        matched_voice = norm_voices.get(cue)
         if not matched_voice:
-            for key in sorted(tone_voices, key=len, reverse=True):
-                if key and re.search(rf"\b{re.escape(key)}\b", cue):
-                    matched_voice = tone_voices[key]
+            for key in sorted(norm_voices, key=len, reverse=True):
+                if re.search(rf"\b{re.escape(key)}\b", cue):
+                    matched_voice = norm_voices[key]
                     break
         if matched_voice:
             voice = matched_voice
 
     atempo = base_atempo
-    if tone_atempo:
-        matched_atempo = tone_atempo.get(cue)
+    if norm_atempo:
+        matched_atempo = norm_atempo.get(cue)
         if matched_atempo is None:
-            for key in sorted(tone_atempo, key=len, reverse=True):
-                if key and re.search(rf"\b{re.escape(key)}\b", cue):
-                    matched_atempo = tone_atempo[key]
+            for key in sorted(norm_atempo, key=len, reverse=True):
+                if re.search(rf"\b{re.escape(key)}\b", cue):
+                    matched_atempo = norm_atempo[key]
                     break
         if matched_atempo is not None:
             atempo = matched_atempo
