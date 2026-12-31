@@ -56,9 +56,10 @@ CONCIERGE_TOOLS: list[dict[str, Any]] = [
                     "urgent": {
                         "type": "boolean",
                         "description": (
-                            "Omit unless true. Set true for any threat, hostile behavior, suspicious activity/prowler, fire/smoke, "
-                            "water leak/flooding, medical emergency, property damage (e.g., fallen tree), or loose/escaped pet "
-                            "so the household is alerted urgently and no casual small talk follows."
+                            "Always set true for any threat, hostile behavior, suspicious activity/prowler, fire/smoke, "
+                            "gas or water leak/burst pipe/flooding, medical emergency, property damage (e.g., fallen tree), "
+                            "or loose/escaped pet so the household is alerted urgently and no casual small talk follows; "
+                            "otherwise omit or set false."
                         ),
                     },
                 },

@@ -16,17 +16,18 @@ This document captures the measured baseline of `home-voice-agent` on **AMD Stri
 | **Memory subsystem** | LPDDR5X-8000, 256-bit bus | **`228 GB/s` measured streaming read** (`256 GB/s` theoretical peak) |
 | **Compute (dense FP16 WMMA)** | `43.8 TFLOP/s` @ 85 W BIOS balanced | `48.4 TFLOP/s` @ 123 W performance (`59 TFLOP/s` spec) |
 | **Unified memory budget** | Up to `~96 GiB` VRAM / `128 GB` unified RAM | Shared between GPU, CPU, OS, and KV/audio buffers |
-| **Loom SDK & runtime flags** | `hrx-loom 0.3.1.dev0` | `--pool_backing=fixed`, active wait (`amdgpu://?completion_spin_ns=4294967295`) |
+| **Loom SDK & runtime flags** | `hrx-loom 0.3.1.dev0` | `--pool_backing=fixed`, tuned `completion_spin_ns` (`2000000` on `:13320`, `1000000` on `:13321`), `--workers=8` |
 
-### 1.2 Live `home-voice-agent` Cascaded Baseline
+### 1.2 Live `home-voice-agent` Baseline (Post-Loop-6 + Phase 1 Native Audio)
 
 | Stage | Model / Configuration | Key Measured Metrics |
 | :--- | :--- | :--- |
-| **STT** | `ibm-granite/granite-speech-5.0-470m-turboctc` | **`22.8–28 ms` median** (`0.0113 RTF`, `1.4%` WER; **`38.5×` faster** than Moonshine Streaming Tiny) |
-| **VLM** | `google/gemma-4-E4B-it` (`Q4_K_M` + `mmproj-F16` + `AtomicChat` `Q8_0` speculative drafter, `draft_depth=3`) | **`98.7–99.2 tok/s`** short burst doorbell decode (vs. **`49.14 tok/s`** sustained 93-token prose ABBA baseline), **`39–57 ms`** warm-KV TTFT, **`148.3 ms`** `800×450` vision prefill, `~99%` KV prefix reuse, native tool calling (`notify_occupants`, `end_session`, `stay_silent`) |
-| **TTS (expressive)** | `Qwen/Qwen3-TTS-12Hz-1.7B` (`base-q8`, `kDecodeFirstFrames=2` live; note `loom_text.py` docstring still cites `kDecodeFirstFrames=8`, `2→4→8→16` chunk ramp) | **`74.8–82.0 ms`** first chunk, **`4.46× RT`**, positive buffer margin at `hold=0 ms` |
+| **STT (sentinel & audit)** | `ibm-granite/granite-speech-5.0-470m-turboctc` | **`12.8–13.4 ms` median** in live E2E (`WER=0.11–0.12` on noisy porch clips; `22.8–28 ms` / `1.4%` WER on studio corpus) |
+| **Audio Encoder (`gemma4a`)** | 305M USM Conformer (`Q8_0` tiled planar, `311.6 MiB`, `30ee043`) | **`8.183 ms`** 6-rep warm HAL `5 s` (`0 B` priv mem / `0` spills; **`3.79×` faster** than ROCm `b1328` warm `31.0 ms`) |
+| **VLM** | `google/gemma-4-E4B-it` (`Q4_K_M` + `mmproj-F16` + `gemma4a` + `AtomicChat` `Q8_0` drafter, `draft_depth=3`) | **`124.91 tok/s`** solo burst, **`69.45 tok/s`** concurrent `img+aud_5s` decode under live TTS (**`2.05×` faster** than ROCm `b1328` `33.87 tok/s`), **`422.4 ms`** concurrent uncached TTFT (`2.25×` vs ROCm), **`78.39 ms`** warm turn TTFT, `40/40` Suite 4 (`notify`, `end`, `urgent_tp`, `0` FP, `0` leaks) |
+| **TTS (expressive)** | `Qwen/Qwen3-TTS-12Hz-1.7B` (`base-q4-c16-p4`, `fd0fb3b` / `main` `e6af3cc`: Q4 Talker + FP16 Code2Wav + Q4 Predictor 5L) | **`76.6 ms`** first chunk (`94.0 ms` conc), **`4.17–4.35× RT`** conc (`5.32–5.52×` solo), **`+85.3 ms` min margin**, `clip=0`, `0.0000` canon WER, `0.0319` real WER, **`-756.2 MiB`** vs `base-q8` |
 | **TTS (ultra-fast)** | `Kokoro-82M` (`kokoro-tts-loom` `snake` packed BF16) | **`66.4 ms`** TTFA, **`83.9 ms`** total, **`55.3–58.3× RT`** |
-| **End-to-end live concierge** | Complete post-VAD turn pipeline | **`239.7 ms` p50 (`556.0 ms` p95)** post-VAD, `0` leaks, `9/9` notify, `6/6` end, `3/3` barge-in, `0.0%` WER |
+| **End-to-end live concierge** | Complete doorbell pipeline (`audio_vad` vs `no_audio`) | **`262.18 / 732.17 ms`** p50 excl./incl. `470 ms` silence (`465.38 / 935.38 ms` p95), **`551.55 ms`** notify, **`+35.56 ms`** audio overhead vs `no_audio` (`226.62 / 696.62 ms`), **`6/6` notify, `2/2` barge-in, `16/16` non-empty** |
 
 *(Note: For controlled cross-runtime historical comparisons including `Kokoro-82M` vs. `Qwen3-TTS-0.6B` and `55 W / 85 W / 120 W` power-mode sweeps, see [`benchmarks/tts-and-turn-by-turn-qwen3-vs-kokoro.md`](benchmarks/tts-and-turn-by-turn-qwen3-vs-kokoro.md) and [`benchmarks/e2e-loom-vs-legacy-power-modes.md`](benchmarks/e2e-loom-vs-legacy-power-modes.md).)*
 
@@ -118,7 +119,9 @@ With STT down to `~23–28 ms`, warm-KV VLM TTFT at `39–57 ms`, and first-chun
 > [!IMPORTANT]
 > **Mandatory Promotion Rule:** No model, quantization, audio-encoder path, or serving ABI change may replace production traffic until it clears **all** quality and parity gates for its phase. All experimental work must run on **sibling presets and staging ports**, preserving **instant one-flag rollback** to the verified baseline.
 
-### Phase 0 — Quick Free Win: Quantize `qwen3-tts-loom` 1.7B Talker (`base-q8` → 4-bit)
+### Phase 0 — Quick Free Win: Quantize `qwen3-tts-loom` 1.7B Talker (`base-q8` → 4-bit) — **DONE & LIVE**
+
+**Status:** Exceeded and promoted live on `:13320` (`base-q4-c16-p4`, `astyrrian1/qwen3-tts-loom` `main` @ `e6af3cc` / `perf/predictor-q4` @ `fd0fb3b`: Q4 Talker + FP16 Code2Wav + Q4 Code Predictor 5L, `-756.2 MiB` vs `base-q8`, `0.0000` canon WER, `0.0319` real WER, `69.45 tok/s` conc Gemma decode, `+85.3 ms` min margin, `clip=0`).
 
 **Goal:** Relieve LPDDR5X (`228 GB/s`) memory-bus contention during overlapping clause-2+ streaming so `gemma-4-E4B-it` recovers decode speed toward its isolated ceiling (`98.7–99.2 tok/s` short burst doorbell turns; `49.14 tok/s` sustained 93-token prose ABBA).
 
@@ -133,7 +136,9 @@ With STT down to `~23–28 ms`, warm-KV VLM TTFT at `39–57 ms`, and first-chun
      - Measured `gemma-4-E4B-it` decode `tok/s` recovery during concurrent TTS streaming.
      - **`0` privacy/prompt leaks**, **`9/9` `notify_occupants`**, **`6/6` `end_session`**, **`3/3` barge-in**.
 
-### Phase 1 — Immediate Doorbell + Perimeter Upgrade: Native `gemma4a` Audio Encoder
+### Phase 1 — Immediate Doorbell + Perimeter Upgrade: Native `gemma4a` Audio Encoder — **DONE & LIVE**
+
+**Status:** Live on `:13321` (`astyrrian1/gemma4-e4b-audio-loom` `main` @ `30ee043`, `8.183 ms` 5 s HAL, `3.79×` vs ROCm `b1328`) and `:8189` (`home-voice-agent`, `LOOM_AUDIO_INPUT_ENABLED=true`, `LOOM_AUDIO_TRIM_SILENCE=true`, `262.18 ms` post-VAD E2E, `40/40` Suite 4 incl. `urgent: true`, `0` leaks). OpenAI `input_audio` WAV ingest lives on fork branch `astyrrian1/hrx-system` `feat/text-input-audio` @ `62e48d80` (no upstream PR yet). On `END_SILENCE_MS` / `speculative_eou` replay across 25 clips, every setting `< 470 ms` or `spec ≤ 240 ms` introduced `≥ 1` premature mid-sentence split on `fast_amazon_drop` (`"Amazon delivery here."` → pause), so `END_SILENCE_MS=470` / `SPECULATIVE_EOU_ENABLED=false` remain the safe live defaults.
 
 **Goal:** Eliminate the flat-CTC prosody/hazard blind spot on the front porch while keeping the battle-tested `gemma-4-E4B-it` KV-cache, vision, and tool-calling architecture intact.
 
@@ -152,8 +157,8 @@ With STT down to `~23–28 ms`, warm-KV VLM TTFT at `39–57 ms`, and first-chun
 
 Run as parallel, independently gated sibling lanes once Phases 0–1 stabilize:
 
-| Lane | Target Model | Engineering Reuse | Strategic Deliverable | Key Promotion Gates |
-| :--- | :--- | :--- | :--- | :--- |
-| **Path 2A** (Indoor / Mobile S2S) | **`higurashi-ai/Haru-4B`** | `unsloth-Qwen3.5-4B-loom` hybrid DeltaNet backbone + VibeVoice causal ConvNet + 1-step MeanFlow MLP | Drives a bidirectional WebSocket **`realtime` / `duplex` ABI RFC** for `ROCm/hrx-system` | `≤ 20 ms/frame` sustained, natural barge-in & backchanneling without VAD wall, audio quality MOS parity vs. `Qwen3-TTS` |
-| **Path 2B** (Unified Full-Duplex Doorbell) | **`openbmb/MiniCPM-o-4_5`** | Official `openbmb/MiniCPM-o-4_5-gguf` oracle (`Qwen3-8B` + `SigLIP2` + `Whisper-medium` + `CosyVoice2`) | Single-model end-to-end vision + audio + speech doorbell candidate | `≥ 30 tok/s` sustained, `0` leaks, `9/9` notify / `6/6` end / `3/3` barge-in, noisy outdoor WER/echo resilience vs. Phase 1 |
-| **Path 2C** (128 GB Flagship Half-Duplex Omni) | **`Qwen/Qwen3-Omni-30B-A3B-Instruct`** | `qwen3-tts-loom` + `qwen3moe` starter (`3.3B` active MoE) | Highest-reasoning half-duplex outdoor omni leveraging `96–128 GB` unified RAM | `≥ 65 tok/s` Thinker decode, strict tool/privacy parity, p95 E2E competitive with Phase 1 under outdoor noise |
+| Lane | Target Model | Status | Engineering Reuse | Strategic Deliverable | Key Promotion Gates |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Path 2A** (Indoor / Mobile S2S) | **`higurashi-ai/Haru-4B`** | **In progress** *(dedicated thread, `:13329`)* | `unsloth-Qwen3.5-4B-loom` hybrid DeltaNet backbone + VibeVoice causal ConvNet + 1-step MeanFlow MLP | Drives a bidirectional WebSocket **`realtime` / `duplex` ABI RFC** for `ROCm/hrx-system` | `≤ 20 ms/frame` sustained, natural barge-in & backchanneling without VAD wall, audio quality MOS parity vs. `Qwen3-TTS` |
+| **Path 2B** (Unified Full-Duplex Doorbell) | **`openbmb/MiniCPM-o-4_5`** | **Not started** | Official `openbmb/MiniCPM-o-4_5-gguf` oracle (`Qwen3-8B` + `SigLIP2` + `Whisper-medium` + `CosyVoice2`) | Single-model end-to-end vision + audio + speech doorbell candidate | `≥ 30 tok/s` sustained, `0` leaks, `9/9` notify / `6/6` end / `3/3` barge-in, noisy outdoor WER/echo resilience vs. Phase 1 |
+| **Path 2C** (128 GB Flagship Half-Duplex Omni) | **`Qwen/Qwen3-Omni-30B-A3B-Instruct`** | **In progress** *(dedicated thread, `:13327`)* | `qwen3-tts-loom` (`e6af3cc`) + `gemma4-e4b-audio-loom` (`30ee043`) + `qwen3moe` starter (`3.3B` active MoE) | Highest-reasoning half-duplex outdoor omni leveraging `96–128 GB` unified RAM | `≥ 65 tok/s` Thinker decode, strict tool/privacy parity, p95 E2E competitive with Phase 1 under outdoor noise |

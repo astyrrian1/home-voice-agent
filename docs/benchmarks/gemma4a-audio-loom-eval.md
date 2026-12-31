@@ -410,4 +410,42 @@ All six iterative optimization loops completed against the live Strix Halo stack
 - **Suite 4 (`n=10` clean canonical, real `CONCIERGE_TOOLS` schema):**
   - **Cascaded:** `notify=9/10`, `end=6/10`, `urgent=0/1`, `leaks=0`, `raw_leaks=0`, `E2E=535.3 ms`.
   - **Native Audio:** `notify=9/10`, `end=5/10`, `urgent=0/1`, **`leaks=0`** (`raw_leaks=1`, cleanly stripped by `sanitize_tts_text`), **`E2E=397.4 ms` (`-137.9 ms` faster than cascaded)**, `TTFT=78.5 ms`.
-  - *Honest caveats:* (1) `urgent_water` invoked `notify_occupants` without `urgent: true` on both arms (`0/1` — follow-up prompt tuning item). (2) Only clean canonical clips (`n=10`) ran in this script path (`noisy3db` files reside in a separate subdir). (3) `gemma4a` `ambient_NO_SPEECH` remains `5/9` vs ROCm `mmproj-F16` `8/9`; exact `siluf` recovers `6/9` at `~+0.18 ms` net on `up_4096`. (4) A `~1,920`-token prefill cliff doubled cold multimodal prefill (`379 → 843 ms`) when the prompt grew from `1,860 → 1,928` tokens; tightening to `1,562` tokens permanently resolved it.
+  - *Honest caveats:* (1) `urgent_water` originally omitted `urgent: true` (`0/1` on both arms); resolved in the Phase 1 follow-up below (**`40/40`** across clean + `noisy3db`). (2) `gemma4a` `ambient_NO_SPEECH` remains `5/9` vs ROCm `mmproj-F16` `8/9`; exact `siluf` recovers `6/9` at `~+0.18 ms` net on `up_4096`. (3) A `~1,920`-token prefill cliff doubled cold multimodal prefill (`379 → 843 ms`) when the prompt grew from `1,860 → 1,928` tokens; tightening to `1,562`–`1,733` tokens permanently resolved it.
+
+---
+
+## 10. Phase 1 Closeout: `urgent: true` (`40/40`), `noisy3db` Suite 4, & VAD `END_SILENCE_MS` / EOU Replay
+
+### A. `urgent: true` Fix & Full Suite 4 (`n=20`: `10` Clean + `10` `noisy3db` × `2` Arms)
+
+Root cause: `CONCIERGE_TOOLS`'s `urgent` description opened with `"Omit unless true."`, and the urgent bullet in `prompts/concierge_system.md` lacked a concrete inline JSON pattern — so `gemma-4-E4B-it` dropped `"urgent": true` on cascaded (and intermittently on audio) `urgent_water` turns.
+
+Minimal fix (`C_jsonex`): updated `src/home_voice_agent/prompts.py` (`urgent` description now says `"Always set true ... otherwise omit or set false"`) and added one inline JSON example (`{"name":"notify_occupants","parameters":{"purpose":"burst water pipe","urgent":true}}`) inside the urgent bullet of `prompts/concierge_system.md` (`4,184 → 4,275` chars; rejected an alternative `"never call notify_occupants"` wording that dropped `notify` to `2/10` and a param-only variant that dropped cascaded `notify` to `8/10`).
+
+| Variant / Arm / Condition | `notify` | `end` | `urgent` TP | `urgent` FP | Leaks | Max `ptok` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `A_base` screen (`urgent_water` only) | — | — | `2/4` *(casc `0/2`, aud `2/2`)* | — | — | `1,560 / 1,702` |
+| `B_schema` screen (`urgent_water` only) | — | — | `1/4` *(casc `0/2`, aud `1/2`)* | — | — | `1,560 / 1,702` |
+| **`C_jsonex` Cascaded — clean** | **`10/10`** | **`10/10`** | **`1/1`** | **`0/9`** | **`0`** | `1,591` |
+| **`C_jsonex` Cascaded — `noisy3db`** | **`10/10`** | **`10/10`** | **`1/1`** | **`0/9`** | **`0`** | `1,591` |
+| **`C_jsonex` Native Audio — clean** | **`10/10`** | **`10/10`** | **`1/1`** | **`0/9`** | **`0`** | `1,733` |
+| **`C_jsonex` Native Audio — `noisy3db`** | **`10/10`** | **`10/10`** | **`1/1`** | **`0/9`** | **`0`** | `1,733` |
+
+*(All 40 evaluations passed with `max_ptok=1,733`, safely below the `~1,920`-token prefill cliff.)*
+
+### B. Silero VAD v5 + Granite CTC `END_SILENCE_MS` / `speculative_eou` Pareto Replay (`n=25` Clips)
+
+Replayed real `assets/silero_vad_v5.onnx` (`threshold=0.45`) and live `granite-speech-5.0-470m-turboctc` (`:13320`) across `25` clips (`10` real porch speech + `9` canonical + `6` E2E PCM clips). Granite emitted terminal punctuation (`.!?`) on `16/16` probed transcripts, which let `HeuristicEndOfUtterancePolicy` trigger early commits — including on short opening sentences like `"Amazon delivery here."` followed by a pause before `"I left a package by the front door."`.
+
+| Config | Total Splits (`25` clips) | New Splits vs `end=470` | Early Commits | Avg Delta vs `470` | Med Delta vs `470` | Verdict |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| **`end=470` (safe default)** | **`2/25`**\*\* | `0` | `0/25` | `0.0 ms` | `0.0 ms` | **KEEP DEFAULT** |
+| `end=380` | `4/25` | `+2` | `0/25` | `-100.0 ms` | `-100.0 ms` | Rejected (`canon_amazon_drop`, `canon_solicitor_solar`) |
+| `end=350` | `4/25` | `+2` | `0/25` | `-120.0 ms` | `-120.0 ms` | Rejected |
+| `end=320` | `5/25` | `+3` | `0/25` | `-160.0 ms` | `-160.0 ms` | Rejected (`+urgent_water_barge_in`) |
+| `end=280` | `6/25` | `+4` | `0/25` | `-200.0 ms` | `-200.0 ms` | Rejected (`+fast_amazon_drop`) |
+| `end=470 + spec160` | `8/25` | `+6` | `8/25` | `-232.7 ms` | `-320.0 ms` | Rejected |
+| `end=470 + spec200` | `6/25` | `+4` | `10/25` | `-215.4 ms` | `-280.0 ms` | Rejected |
+| `end=470 + spec240` | `3/25` | `+1` | `13/25` | `-195.0 ms` | `-240.0 ms` | Rejected (`+fast_amazon_drop` at `1,880 ms`) |
+
+*\*\*`real_sp_db_vis_010` and `039` naturally contain `> 470 ms` pauses between sentences/speakers; `0/15` canonical and E2E single-turn clips split at `end=470`. Follow-up lever: add a `~300 ms` pause gate + carrier-opener continuation suppression to `eou.py` before enabling `SPECULATIVE_EOU_ENABLED=true`.*
