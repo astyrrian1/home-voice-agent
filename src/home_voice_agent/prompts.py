@@ -51,12 +51,12 @@ CONCIERGE_TOOLS: list[dict[str, Any]] = [
                     "purpose": {"type": "string"},
                     "announcement": {
                         "type": "string",
-                        "description": "Optional short spoken announcement for indoor speakers; omit to auto-format from visitor_name, affiliation, and purpose.",
+                        "description": "Optional short indoor announcement; omit to auto-format.",
                     },
                     "urgent": {
                         "type": "boolean",
                         "description": (
-                            "Set true for any threat, hostile behavior, suspicious activity/prowler, fire/smoke, "
+                            "Omit unless true. Set true for any threat, hostile behavior, suspicious activity/prowler, fire/smoke, "
                             "water leak/flooding, medical emergency, property damage (e.g., fallen tree), or loose/escaped pet "
                             "so the household is alerted urgently and no casual small talk follows."
                         ),

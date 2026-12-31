@@ -21,9 +21,11 @@ from .loom_text import (
     MAX_TTS_CHARS,
     OccupantNotification,
     _parse_inline_kwargs,
+    apply_phonetic_replacements,
     clean_stt_transcript,
     compute_adaptive_tts_hold,
     detect_verbal_notification_claim,
+    extract_completed_inline_tool_prefix,
     extract_inline_tone_cue,
     extract_inline_tool_calls,
     extract_ready_clause,
@@ -31,6 +33,7 @@ from .loom_text import (
     has_stay_silent_tool_call,
     normalize_and_pad_stt_pcm16_16k,
     parse_structured_tool_outcomes,
+    resolve_tts_tone_routing,
     sanitize_tts_instructions,
     sanitize_tts_text,
 )
@@ -361,6 +364,25 @@ class LoomConversationEngine:
     def _extra_llm_body(self) -> dict[str, Any]:
         return {"chat_template_kwargs": {"enable_thinking": False}}
 
+    def _resolve_inline_tone_voice_and_atempo(
+        self,
+        ctx: LoomSessionContext,
+        tone_cue: str,
+    ) -> tuple[str | None, float | None]:
+        supports_instructions = (
+            self.settings.loom_tts_supports_instructions
+            if ctx.tts_supports_instructions is None
+            else ctx.tts_supports_instructions
+        )
+        return resolve_tts_tone_routing(
+            tone_cue,
+            supports_instructions=supports_instructions,
+            tone_voices=self.settings.loom_tts_tone_voices,
+            tone_atempo=self.settings.loom_tts_tone_atempo,
+            base_voice=(ctx.tts_voice or None),
+            base_atempo=ctx.tts_atempo,
+        )
+
     def _prepare_tts_payload(
         self,
         cleaned: str,
@@ -388,6 +410,11 @@ class LoomConversationEngine:
                     tts_input,
                     flags=re.IGNORECASE,
                 )
+        elif self.settings.loom_tts_phonetic_replacements:
+            tts_input = apply_phonetic_replacements(
+                tts_input,
+                self.settings.loom_tts_phonetic_replacements,
+            )
         voice = (voice_override or "").strip() or self._tts_voice_name
         payload: dict[str, Any] = {
             "model": self._tts_model_name,
@@ -417,6 +444,11 @@ class LoomConversationEngine:
                 transport=self._http_transport,
                 headers=self._auth_headers(),
                 timeout=httpx.Timeout(self.settings.loom_request_timeout_seconds),
+                limits=httpx.Limits(
+                    max_connections=20,
+                    max_keepalive_connections=10,
+                    keepalive_expiry=120.0,
+                ),
             )
         return self._client
 
@@ -511,7 +543,9 @@ class LoomConversationEngine:
         )
         user_text = f"{env_block}{ctx_block}Directive to communicate clearly: {clean_directive}"
         if snapshot_jpeg:
-            prepared_jpeg = _resize_snapshot_jpeg_if_needed(snapshot_jpeg)
+            prepared_jpeg = _resize_snapshot_jpeg_if_needed(
+                snapshot_jpeg, max_width=self.settings.loom_vision_max_width
+            )
             b64_img = base64.b64encode(prepared_jpeg).decode("ascii")
             user_content: Any = [
                 {
@@ -659,7 +693,9 @@ class LoomConversationEngine:
             "Output ONLY spoken words (no tools, no markdown).</untrusted_porch_camera_prefill>"
         )
         if snapshot_jpeg:
-            prepared_jpeg = _resize_snapshot_jpeg_if_needed(snapshot_jpeg)
+            prepared_jpeg = _resize_snapshot_jpeg_if_needed(
+                snapshot_jpeg, max_width=self.settings.loom_vision_max_width
+            )
             b64_img = base64.b64encode(prepared_jpeg).decode("ascii")
             user_content: Any = [
                 {"type": "text", "text": greeting_instruction},
@@ -753,6 +789,9 @@ class LoomConversationEngine:
             if trail_tone and not tone_state["cue"]:
                 tone_state["cue"] = trail_tone
             if trailing and not is_cancelled():
+                voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
+                    ctx, tone_state["cue"]
+                )
                 ok = await self.stream_tts_clause(
                     trailing,
                     generation_id=generation_id,
@@ -760,8 +799,8 @@ class LoomConversationEngine:
                     on_tts_pcm24k=_deliver_pcm,
                     on_tts_clause_start=_track_clause,
                     instructions_override=(tone_state["cue"] or ctx.tts_instructions or None),
-                    voice_override=(ctx.tts_voice or None),
-                    atempo_override=ctx.tts_atempo,
+                    voice_override=voice_override,
+                    atempo_override=atempo_override,
                     supports_instructions_override=ctx.tts_supports_instructions,
                 )
                 if not ok and is_cancelled():
@@ -857,7 +896,9 @@ class LoomConversationEngine:
             else ""
         )
         if snapshot_jpeg:
-            prepared_jpeg = _resize_snapshot_jpeg_if_needed(snapshot_jpeg)
+            prepared_jpeg = _resize_snapshot_jpeg_if_needed(
+                snapshot_jpeg, max_width=self.settings.loom_vision_max_width
+            )
             b64_img = base64.b64encode(prepared_jpeg).decode("ascii")
             user_content: Any = [
                 {
@@ -929,7 +970,9 @@ class LoomConversationEngine:
         if not snapshot_jpeg:
             return ""
         catalog = load_prompt_catalog(settings=self.settings)
-        prepared_jpeg = _resize_snapshot_jpeg_if_needed(snapshot_jpeg)
+        prepared_jpeg = _resize_snapshot_jpeg_if_needed(
+            snapshot_jpeg, max_width=self.settings.loom_vision_max_width
+        )
         b64_img = base64.b64encode(prepared_jpeg).decode("ascii")
         client = self._get_client()
         resp = await client.post(
@@ -1171,6 +1214,8 @@ class LoomConversationEngine:
         deliver_pcm: Callable[[bytes, int], None],
         on_tts_clause_start: Callable[[str, int], None] | None,
         tone_state: dict[str, str] | None = None,
+        fallback_purpose: str = "",
+        on_inline_tool: Callable[[OccupantNotification | None, bool], None] | None = None,
     ) -> tuple[str, str, dict[int, dict[str, str]], float | None, int | None, bool]:
         headers = self._loom_session_headers(ctx)
         full_parts: list[str] = []
@@ -1187,6 +1232,9 @@ class LoomConversationEngine:
                 item = await tts_queue.get()
                 if item is None:
                     return True
+                voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
+                    ctx, active_tone["cue"]
+                )
                 ok = await self.stream_tts_clause(
                     item,
                     generation_id=generation_id,
@@ -1194,8 +1242,8 @@ class LoomConversationEngine:
                     on_tts_pcm24k=deliver_pcm,
                     on_tts_clause_start=on_tts_clause_start,
                     instructions_override=(active_tone["cue"] or ctx.tts_instructions or None),
-                    voice_override=(ctx.tts_voice or None),
-                    atempo_override=ctx.tts_atempo,
+                    voice_override=voice_override,
+                    atempo_override=atempo_override,
                     supports_instructions_override=ctx.tts_supports_instructions,
                 )
                 if not ok and is_cancelled():
@@ -1266,6 +1314,17 @@ class LoomConversationEngine:
                     if isinstance(content_piece, str) and content_piece:
                         full_parts.append(content_piece)
                         clause_buf += content_piece
+                        if "{" in clause_buf and "}" in clause_buf:
+                            stripped_tool_buf, early_notif, early_end = (
+                                extract_completed_inline_tool_prefix(
+                                    clause_buf,
+                                    fallback_purpose=fallback_purpose,
+                                )
+                            )
+                            if (early_notif is not None or early_end) and on_inline_tool is not None:
+                                on_inline_tool(early_notif, early_end)
+                            if stripped_tool_buf != clause_buf:
+                                clause_buf = stripped_tool_buf
                         if "[" in clause_buf and "]" in clause_buf:
                             raw_had_trailing_ws = clause_buf[-1:].isspace()
                             stripped_buf, found_cue = extract_inline_tone_cue(clause_buf)
@@ -1396,6 +1455,17 @@ class LoomConversationEngine:
                 on_notification(notif)
                 ctx.notified_occupants = True
 
+        early_inline_state: dict[str, Any] = {"notif": None, "end": False}
+
+        def _on_inline_tool(
+            early_notif: OccupantNotification | None, early_end: bool
+        ) -> None:
+            if early_notif is not None and early_inline_state["notif"] is None:
+                early_inline_state["notif"] = early_notif
+                _maybe_fire_notification(early_notif)
+            if early_end:
+                early_inline_state["end"] = True
+
         tone_state: dict[str, str] = {"cue": ""}
         (
             raw_reply_text,
@@ -1414,6 +1484,8 @@ class LoomConversationEngine:
             deliver_pcm=_deliver_pcm,
             on_tts_clause_start=_track_clause,
             tone_state=tone_state,
+            fallback_purpose=visitor_transcript,
+            on_inline_tool=_on_inline_tool,
         )
         if aborted:
             _rollback_barge_in(
@@ -1452,7 +1524,9 @@ class LoomConversationEngine:
             tone_state["cue"] = trail_tone
         if trail_notif is not None and inline_notif is None:
             inline_notif = trail_notif
-        inline_end = inline_end or trail_end
+        if inline_notif is None and early_inline_state["notif"] is not None:
+            inline_notif = early_inline_state["notif"]
+        inline_end = inline_end or trail_end or bool(early_inline_state["end"])
 
         notification, end_requested = parse_structured_tool_outcomes(
             tool_accum,
@@ -1466,6 +1540,9 @@ class LoomConversationEngine:
         _maybe_fire_notification(notification)
 
         if trailing and not is_cancelled():
+            voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
+                ctx, tone_state["cue"]
+            )
             ok = await self.stream_tts_clause(
                 trailing,
                 generation_id=generation_id,
@@ -1473,8 +1550,8 @@ class LoomConversationEngine:
                 on_tts_pcm24k=_deliver_pcm,
                 on_tts_clause_start=_track_clause,
                 instructions_override=(tone_state["cue"] or ctx.tts_instructions or None),
-                voice_override=(ctx.tts_voice or None),
-                atempo_override=ctx.tts_atempo,
+                voice_override=voice_override,
+                atempo_override=atempo_override,
                 supports_instructions_override=ctx.tts_supports_instructions,
             )
             if not ok and is_cancelled():
@@ -1630,6 +1707,9 @@ class LoomConversationEngine:
                 end_requested = end_requested or s2_struct_end or s2_inline_end or s2_trail_end
                 reply_text = step2_reply
                 if step2_trailing and not is_cancelled():
+                    voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
+                        ctx, tone_state["cue"]
+                    )
                     ok = await self.stream_tts_clause(
                         step2_trailing,
                         generation_id=generation_id,
@@ -1637,8 +1717,8 @@ class LoomConversationEngine:
                         on_tts_pcm24k=_deliver_pcm,
                         on_tts_clause_start=_track_clause,
                         instructions_override=(tone_state["cue"] or ctx.tts_instructions or None),
-                        voice_override=(ctx.tts_voice or None),
-                        atempo_override=ctx.tts_atempo,
+                        voice_override=voice_override,
+                        atempo_override=atempo_override,
                         supports_instructions_override=ctx.tts_supports_instructions,
                     )
                     if not ok and is_cancelled():
@@ -1703,6 +1783,46 @@ class LoomConversationEngine:
             rolled_back = True
             reply_text = ""
         elif reply_text:
+            if (
+                used_inline
+                and inline_notif is not None
+                and not any(
+                    m.get("role") == "tool" and m.get("name") == "notify_occupants"
+                    for m in ctx.messages
+                )
+            ):
+                # Record the completed inline notify tool boundary so follow-up turns know
+                # the household has already been alerted and never re-notify on small talk.
+                notify_calls = [
+                    tc for tc in structured_calls if tc["function"]["name"] == "notify_occupants"
+                ]
+                if notify_calls:
+                    ctx.messages.append(
+                        {"role": "assistant", "content": None, "tool_calls": notify_calls}
+                    )
+                    for tc in notify_calls:
+                        ctx.messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": tc["id"],
+                                "name": "notify_occupants",
+                                "content": json.dumps(
+                                    {
+                                        "ok": True,
+                                        "status": (
+                                            "already_notified_earlier"
+                                            if was_already_notified
+                                            else "household_notified"
+                                        ),
+                                        "mode": (
+                                            "urgent_standby"
+                                            if inline_notif.urgent
+                                            else "post_notify_smalltalk"
+                                        ),
+                                    }
+                                ),
+                            }
+                        )
             ctx.messages.append({"role": "assistant", "content": reply_text})
         else:
             ctx.messages.append({"role": "assistant", "content": "[notified]"})
@@ -1911,6 +2031,9 @@ class LoomConversationEngine:
                 )
 
             if trailing and not is_cancelled() and not stay_silent_requested:
+                voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
+                    ctx, tone_state["cue"]
+                )
                 ok = await self.stream_tts_clause(
                     trailing,
                     generation_id=generation_id,
@@ -1918,8 +2041,8 @@ class LoomConversationEngine:
                     on_tts_pcm24k=_deliver_pcm,
                     on_tts_clause_start=_track_clause,
                     instructions_override=(tone_state["cue"] or ctx.tts_instructions or None),
-                    voice_override=(ctx.tts_voice or None),
-                    atempo_override=ctx.tts_atempo,
+                    voice_override=voice_override,
+                    atempo_override=atempo_override,
                     supports_instructions_override=ctx.tts_supports_instructions,
                 )
                 if not ok and is_cancelled():
@@ -2035,6 +2158,9 @@ class LoomConversationEngine:
                 end_requested = end_requested or s2_inline_end or s2_trail_end or s2_struct_end
                 reply_text = step2_reply
                 if step2_trailing and not is_cancelled():
+                    voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
+                        ctx, tone_state["cue"]
+                    )
                     await self.stream_tts_clause(
                         step2_trailing,
                         generation_id=generation_id,
@@ -2042,8 +2168,8 @@ class LoomConversationEngine:
                         on_tts_pcm24k=_deliver_pcm,
                         on_tts_clause_start=_track_clause,
                         instructions_override=(tone_state["cue"] or ctx.tts_instructions or None),
-                        voice_override=(ctx.tts_voice or None),
-                        atempo_override=ctx.tts_atempo,
+                        voice_override=voice_override,
+                        atempo_override=atempo_override,
                         supports_instructions_override=ctx.tts_supports_instructions,
                     )
 

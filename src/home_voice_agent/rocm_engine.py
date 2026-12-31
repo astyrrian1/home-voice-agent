@@ -19,7 +19,10 @@ from .loom_engine import (
     _encode_pcm_multipart,
 )
 from .loom_text import (
+    OccupantNotification,
+    apply_phonetic_replacements,
     clean_stt_transcript,
+    extract_completed_inline_tool_prefix,
     extract_inline_tone_cue,
     normalize_and_pad_stt_pcm16_16k,
     sanitize_tts_instructions,
@@ -80,6 +83,11 @@ class RocmConversationEngine(LoomConversationEngine):
             self._client = httpx.AsyncClient(
                 transport=self._http_transport,
                 timeout=httpx.Timeout(self.settings.rocm_request_timeout_seconds),
+                limits=httpx.Limits(
+                    max_connections=20,
+                    max_keepalive_connections=10,
+                    keepalive_expiry=120.0,
+                ),
             )
         return self._client
 
@@ -232,10 +240,19 @@ class RocmConversationEngine(LoomConversationEngine):
             return False
         if on_tts_clause_start is not None:
             on_tts_clause_start(cleaned, generation_id)
+        tts_input = cleaned
+        if (
+            "kokoro" not in self.tts_model_id.lower()
+            and self.settings.loom_tts_phonetic_replacements
+        ):
+            tts_input = apply_phonetic_replacements(
+                tts_input,
+                self.settings.loom_tts_phonetic_replacements,
+            )
         voice = (voice_override or "").strip() or self.settings.loom_tts_voice
         payload: dict[str, Any] = {
             "model": self.tts_model_id,
-            "input": cleaned,
+            "input": tts_input,
             "voice": voice,
             "response_format": "pcm",
         }
@@ -305,6 +322,8 @@ class RocmConversationEngine(LoomConversationEngine):
         deliver_pcm: Callable[[bytes, int], None],
         on_tts_clause_start: Callable[[str, int], None] | None,
         tone_state: dict[str, str] | None = None,
+        fallback_purpose: str = "",
+        on_inline_tool: Callable[[OccupantNotification | None, bool], None] | None = None,
     ) -> tuple[str, str, dict[int, dict[str, str]], float | None, int | None, bool]:
         from .loom_text import extract_ready_clause
 
@@ -323,6 +342,9 @@ class RocmConversationEngine(LoomConversationEngine):
                 item = await tts_queue.get()
                 if item is None:
                     return True
+                voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
+                    ctx, active_tone["cue"]
+                )
                 ok = await self.stream_tts_clause(
                     item,
                     generation_id=generation_id,
@@ -330,8 +352,8 @@ class RocmConversationEngine(LoomConversationEngine):
                     on_tts_pcm24k=deliver_pcm,
                     on_tts_clause_start=on_tts_clause_start,
                     instructions_override=(active_tone["cue"] or ctx.tts_instructions or None),
-                    voice_override=(ctx.tts_voice or None),
-                    atempo_override=ctx.tts_atempo,
+                    voice_override=voice_override,
+                    atempo_override=atempo_override,
                     supports_instructions_override=ctx.tts_supports_instructions,
                 )
                 if not ok and is_cancelled():
@@ -398,6 +420,17 @@ class RocmConversationEngine(LoomConversationEngine):
                     if isinstance(content_piece, str) and content_piece:
                         full_parts.append(content_piece)
                         clause_buf += content_piece
+                        if "{" in clause_buf and "}" in clause_buf:
+                            stripped_tool_buf, early_notif, early_end = (
+                                extract_completed_inline_tool_prefix(
+                                    clause_buf,
+                                    fallback_purpose=fallback_purpose,
+                                )
+                            )
+                            if (early_notif is not None or early_end) and on_inline_tool is not None:
+                                on_inline_tool(early_notif, early_end)
+                            if stripped_tool_buf != clause_buf:
+                                clause_buf = stripped_tool_buf
                         if "[" in clause_buf and "]" in clause_buf:
                             raw_had_trailing_ws = clause_buf[-1:].isspace()
                             stripped_buf, found_cue = extract_inline_tone_cue(clause_buf)

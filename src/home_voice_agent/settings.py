@@ -183,6 +183,18 @@ class Settings(BaseSettings):
     loom_tts_pronunciations: dict[str, str] = Field(
         default_factory=dict, validation_alias="LOOM_TTS_PRONUNCIATIONS"
     )
+    loom_tts_phonetic_replacements: dict[str, str] = Field(
+        default_factory=dict, validation_alias="LOOM_TTS_PHONETIC_REPLACEMENTS"
+    )
+    loom_tts_tone_voices: dict[str, str] = Field(
+        default_factory=dict, validation_alias="LOOM_TTS_TONE_VOICES"
+    )
+    loom_tts_tone_atempo: dict[str, float] = Field(
+        default_factory=dict, validation_alias="LOOM_TTS_TONE_ATEMPO"
+    )
+    loom_vision_max_width: int = Field(
+        default=640, ge=0, le=4096, validation_alias="LOOM_VISION_MAX_WIDTH"
+    )
     loom_request_timeout_seconds: float = Field(
         default=15.0, validation_alias="LOOM_REQUEST_TIMEOUT_SECONDS"
     )
@@ -423,6 +435,31 @@ class Settings(BaseSettings):
     )
     greeting_text: str = Field(default="", validation_alias="GREETING_TEXT")
     live_vision_greeting: bool = Field(default=False, validation_alias="LIVE_VISION_GREETING")
+
+    @field_validator("loom_tts_tone_voices", mode="after")
+    @classmethod
+    def _normalize_tone_voices(cls, value: dict[str, str]) -> dict[str, str]:
+        return {
+            str(k).strip().lower(): str(v).strip()
+            for k, v in value.items()
+            if str(k).strip() and str(v).strip()
+        }
+
+    @field_validator("loom_tts_tone_atempo", mode="after")
+    @classmethod
+    def _validate_tone_atempo(cls, value: dict[str, float]) -> dict[str, float]:
+        normalized: dict[str, float] = {}
+        for k, v in value.items():
+            clean_key = str(k).strip().lower()
+            if not clean_key:
+                continue
+            atempo = float(v)
+            if not (0.75 <= atempo <= 1.50):
+                raise ValueError(
+                    f"loom_tts_tone_atempo[{clean_key!r}] must be within [0.75, 1.50], got {atempo}"
+                )
+            normalized[clean_key] = atempo
+        return normalized
 
     @field_validator("home_platform", mode="before")
     @classmethod

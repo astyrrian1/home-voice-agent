@@ -642,3 +642,187 @@ def test_rocm_engine_tts_parity_and_tempo_filter_validation() -> None:
         await rocm_disabled.aclose()
 
     asyncio.run(_run())
+
+
+def test_phonetic_replacements_and_multivoice_tone_routing() -> None:
+    from home_voice_agent.loom_text import apply_phonetic_replacements, resolve_tts_tone_routing
+
+    # Safe word-boundary, case-insensitive, longest-first, literal replacement (no backref bugs)
+    assert (
+        apply_phonetic_replacements(
+            "Welcome to Oakdale, oak, and Oak Lane.",
+            {"oak": "ohk", "Oak Lane": "Ohk Layn"},
+        )
+        == "Welcome to Oakdale, ohk, and Ohk Layn."
+    )
+    assert apply_phonetic_replacements("Say foo", {"foo": r"\1bar"}) == r"Say \1bar"
+
+    # Tone routing only engages when supports_instructions is False
+    assert resolve_tts_tone_routing(
+        "friendly",
+        supports_instructions=True,
+        tone_voices={"friendly": "warm_voice"},
+        tone_atempo={"friendly": 1.08},
+        base_voice="default_voice",
+        base_atempo=1.0,
+    ) == ("default_voice", 1.0)
+    assert resolve_tts_tone_routing(
+        "warm, friendly host",
+        supports_instructions=False,
+        tone_voices={"friendly": "warm_voice", "firm": "deep_voice"},
+        tone_atempo={"friendly": 1.08, "firm": 0.98},
+        base_voice="default_voice",
+        base_atempo=1.0,
+    ) == ("warm_voice", 1.08)
+
+    with pytest.raises(ValueError, match="loom_tts_tone_atempo"):
+        Settings(loom_tts_tone_atempo={"friendly": 2.0})
+
+    seen_tts: list[dict[str, Any]] = []
+    sine_1s = _make_sine_pcm24k(1.0)
+    sse_events = [
+        {"choices": [{"delta": {"content": "[tone: friendly] "}}]},
+        {"choices": [{"delta": {"content": "Welcome to Harbor Lane today!"}}]},
+    ]
+    sse_body = (
+        "".join(f"data: {json.dumps(ev)}\n\n" for ev in sse_events) + "data: [DONE]\n\n"
+    ).encode("utf-8")
+
+    def _handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/v1/models":
+            if req.url.port == 13320:
+                return httpx.Response(
+                    200,
+                    json={
+                        "data": [
+                            {
+                                "id": "ibm-granite/granite-speech-5.0-470m-turboctc",
+                                "loom": {"kind": "recognition", "registration": "ready"},
+                            },
+                            {
+                                "id": "Qwen/Qwen3-TTS-12Hz-1.7B",
+                                "loom": {"kind": "speech", "registration": "ready"},
+                            },
+                        ]
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "id": "google/gemma-4-E4B-it",
+                            "loom": {"kind": "text", "registration": "ready"},
+                        }
+                    ]
+                },
+            )
+        if req.url.path == "/v1/chat/completions":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=sse_body,
+            )
+        if req.url.path == "/v1/audio/speech":
+            seen_tts.append(json.loads(req.content.decode("utf-8")))
+            return httpx.Response(200, content=sine_1s)
+        return httpx.Response(200, json={"ok": True})
+
+    async def _run() -> None:
+        # 1. Non-Kokoro applies phonetic replacements (not IPA) & routes inline [tone: friendly]
+        cfg = Settings(
+            passive_mode=False,
+            home_platform="standalone",
+            inference_backend="loom",
+            frigate_mqtt_host="",
+            loom_lock_path=LOCK_PATH,
+            loom_tts_model="Qwen/Qwen3-TTS-12Hz-1.7B",
+            loom_tts_voice="voice_base",
+            loom_tts_supports_instructions=False,
+            loom_tts_pronunciations={"Harbor": "/ˈhɑːrbər/"},
+            loom_tts_phonetic_replacements={"Harbor": "HAR-bor"},
+            loom_tts_tone_voices={"friendly": "voice_warm", "firm": "voice_firm"},
+            loom_tts_tone_atempo={"friendly": 1.15, "firm": 1.0},
+            event_api_token=SecretStr("tok-route"),
+            aec_worker_command=(
+                f"{sys.executable} {DEV_WORKER} --engine native_webrtc_apm "
+                "--stream-delay-ms {stream_delay_ms}"
+            ),
+        )
+        engine = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(_handler),
+        )
+        chunks: list[bytes] = []
+        ctx = LoomSessionContext(session_id="sess-tone-route")
+        res = await engine.run_visitor_turn(
+            ctx=ctx,
+            pcm16_16k=b"",
+            override_visitor_text="Hi there",
+            generation_id=1,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda c, _g: chunks.append(c),
+        )
+        assert "Harbor" in res.assistant_reply
+        assert seen_tts[-1]["input"] == "Welcome to HAR-bor Lane today!"
+        assert seen_tts[-1]["voice"] == "voice_warm"
+        assert "instructions" not in seen_tts[-1]
+        dur = (len(b"".join(chunks)) // 2) / OUTPUT_SAMPLE_RATE
+        assert 0.80 <= dur <= 0.94
+        await engine.aclose()
+
+        # 2. Kokoro ignores phonetic_replacements and keeps IPA wrapping intact
+        cfg_kokoro = Settings(
+            inference_backend="loom",
+            loom_lock_path=LOCK_PATH,
+            loom_tts_model="kokoro-v1.0",
+            loom_tts_pronunciations={"Harbor": "/ˈhɑːrbər/"},
+            loom_tts_phonetic_replacements={"Harbor": "HAR-bor"},
+        )
+        eng_kokoro = LoomConversationEngine(
+            settings=cfg_kokoro,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(_handler),
+        )
+        await eng_kokoro.stream_tts_clause(
+            "Welcome to Harbor.",
+            generation_id=2,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda _c, _g: None,
+        )
+        assert seen_tts[-1]["input"] == "Welcome to [Harbor](/ˈhɑːrbər/)."
+        await eng_kokoro.aclose()
+
+        # 3. HTTP /v1/events/announce routes tone -> voice & atempo when instructions unsupported
+        seen_tts.clear()
+        app = create_app(settings=cfg, http_transport=httpx.MockTransport(_handler))
+        async with app.router.lifespan_context(app):
+            orch = app.state.orchestrator
+            assert orch is not None
+            for bridge in orch._zone_bridges.values():
+                bridge._webrtc_session_factory = _FakeRtcPeer
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 55555)),
+                base_url="http://127.0.0.1",
+            ) as client:
+                r_firm = await client.post(
+                    "/v1/events/announce",
+                    json={"mode": "verbatim", "text": "Harbor alert.", "tone": "firm"},
+                    headers={"Authorization": "Bearer tok-route"},
+                )
+                assert r_firm.status_code == 200
+                assert seen_tts[-1]["voice"] == "voice_firm"
+                assert seen_tts[-1]["input"] == "HAR-bor alert."
+                assert "instructions" not in seen_tts[-1]
+
+                r_friendly = await client.post(
+                    "/v1/events/announce",
+                    json={"mode": "verbatim", "text": "Welcome!", "tone": "friendly"},
+                    headers={"Authorization": "Bearer tok-route"},
+                )
+                assert r_friendly.status_code == 200
+                assert seen_tts[-1]["voice"] == "voice_warm"
+                assert "instructions" not in seen_tts[-1]
+
+    asyncio.run(_run())

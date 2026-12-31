@@ -89,15 +89,138 @@ def test_extract_ready_clause_splits_first_sentence_early_and_blocks_tool_leaks(
     assert clause8 == "I understand, but I must ask"
     assert rem8 == "if there is anything I can help you with regarding a delivery."
 
-    # Hard fallback (>=64 chars with no punctuation or conjunction) still splits on a word boundary
+    # Hard fallback (>=56 chars with no punctuation or conjunction) still splits on a word boundary
     clause9, rem9 = extract_ready_clause(
         "Please wait outside on the front steps near the porch light while someone checks",
         is_first_clause=True,
     )
     assert clause9 is not None
-    assert len(clause9) >= 28
+    assert len(clause9) >= 14
     assert not clause9.endswith(" ")
     assert rem9 != ""
+
+    # Short natural openings (14-27 chars) now flush immediately on sentence boundary
+    assert extract_ready_clause("Good morning, Alex. How can I help?", is_first_clause=True) == (
+        "Good morning, Alex.",
+        "How can I help?",
+    )
+    assert extract_ready_clause("I'm the house manager. Welcome!", is_first_clause=True) == (
+        "I'm the house manager.",
+        "Welcome!",
+    )
+    # Tiny openings (<14 chars) still hold until a second sentence finishes
+    assert extract_ready_clause("Got it. I'll let them know right away. Next.", is_first_clause=True) == (
+        "Got it. I'll let them know right away.",
+        "Next.",
+    )
+    # Normal unpunctuated sentence (<76 chars) does not orphan a trailing single word
+    assert (
+        extract_ready_clause(
+            "I have let the household know you are here testing the system.",
+            is_first_clause=True,
+        )
+        == (None, "I have let the household know you are here testing the system.")
+    )
+
+
+def test_midstream_completed_inline_json_tool_streams_reply_immediately_and_records_tool_history() -> (
+    None
+):
+    from home_voice_agent.loom_text import extract_completed_inline_tool_prefix
+
+    # Unclosed or malformed brace never strips mid-stream
+    partial = '{"name":"notify_occupants","purpose":"Package'
+    assert extract_completed_inline_tool_prefix(partial) == (partial, None, False)
+
+    # Complete JSON object + trailing text strips cleanly and extracts notification
+    complete = (
+        '{"name":"notify_occupants","visitor_name":"Alex","purpose":"FedEx parcel"}\n'
+        "I see. A package delivery."
+    )
+    stripped, notif, end_req = extract_completed_inline_tool_prefix(complete)
+    assert stripped == "I see. A package delivery."
+    assert notif is not None
+    assert notif.visitor_name == "Alex"
+    assert notif.purpose == "FedEx parcel"
+    assert end_req is False
+
+    # Trailing incomplete JSON object prevents stripping while a second '{' remains
+    mixed = '{"name":"notify_occupants","purpose":"Parcel"} Next {"pending":'
+    m_stripped, m_notif, _ = extract_completed_inline_tool_prefix(mixed)
+    assert m_stripped == mixed
+    assert m_notif is not None
+
+    tts_inputs: list[str] = []
+    notified_before_stream_end: list[bool] = []
+    stream_done = False
+
+    async def _sse_chunks() -> AsyncIterator[bytes]:
+        nonlocal stream_done
+        parts = [
+            '{"name":"notify_occupants","visitor_name":"Alex",',
+            '"affiliation":"FedEx","purpose":"Signature parcel"}\n',
+            "I see. A package delivery. ",
+            "I'll let the household know right away. ",
+            "Please wait a moment.",
+        ]
+        for part in parts:
+            yield (
+                f"data: {json.dumps({'choices': [{'delta': {'content': part}}]})}\n\n"
+            ).encode()
+            await asyncio.sleep(0.01)
+        stream_done = True
+        yield b"data: [DONE]\n\n"
+
+    def _handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/v1/chat/completions":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                stream=_AsyncChunkStream(_sse_chunks()),
+            )
+        if req.url.path == "/v1/audio/speech":
+            body = json.loads(req.content.decode("utf-8"))
+            tts_inputs.append(str(body.get("input") or ""))
+            return httpx.Response(200, content=b"\x08\x00" * 960)
+        raise AssertionError(f"Unexpected URL: {req.url}")
+
+    async def _run() -> None:
+        cfg = Settings(loom_lock_path=LOCK_PATH)
+        engine = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(_handler),
+        )
+        ctx = LoomSessionContext(session_id="sess-inline-fast")
+        notifs: list[object] = []
+
+        def _on_notify(n: object) -> None:
+            notified_before_stream_end.append(not stream_done)
+            notifs.append(n)
+
+        res = await engine.run_visitor_turn(
+            ctx=ctx,
+            pcm16_16k=b"",
+            override_visitor_text="FedEx package needing a signature.",
+            generation_id=1,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda _c, _g: None,
+            on_notification=_on_notify,
+        )
+        assert len(notifs) == 1
+        assert notified_before_stream_end == [True]
+        assert res.notification is not None
+        assert tts_inputs
+        assert all("notify_occupants" not in s and "{" not in s for s in tts_inputs)
+        assert tts_inputs[0] == "I see. A package delivery."
+        assert any(
+            m.get("role") == "tool" and m.get("name") == "notify_occupants" for m in ctx.messages
+        )
+        assert ctx.messages[-1]["role"] == "assistant"
+        assert "{" not in str(ctx.messages[-1]["content"])
+        await engine.aclose()
+
+    asyncio.run(_run())
 
 
 def test_inline_tool_call_rolls_back_checkpoint_and_runs_dynamic_step2_llm() -> None:
@@ -464,15 +587,38 @@ def test_resize_snapshot_jpeg_downscales_oversized_frames_and_prefill_uses_one_t
         raise AssertionError(f"Unexpected request: {req.url}")
 
     async def _run() -> None:
-        cfg = Settings(loom_lock_path=LOCK_PATH)
+        cfg = Settings(loom_lock_path=LOCK_PATH, loom_vision_max_width=640)
+        seen_image_sizes: list[tuple[int, int]] = []
+
+        def size_handler(req: httpx.Request) -> httpx.Response:
+            if req.url.path == "/v1/chat/completions":
+                import base64
+
+                body = json.loads(req.content.decode("utf-8"))
+                seen_max_tokens.append(body.get("max_completion_tokens"))
+                for part in body["messages"][-1]["content"]:
+                    if isinstance(part, dict) and part.get("type") == "image_url":
+                        url = part["image_url"]["url"]
+                        raw = base64.b64decode(url.split(",", 1)[1])
+                        with av.open(io.BytesIO(raw), mode="r") as dec:
+                            fr = next(dec.decode(video=0))
+                            seen_image_sizes.append((fr.width, fr.height))
+                return httpx.Response(
+                    200,
+                    headers={"x-loom-checkpoint": "ckpt-1"},
+                    json={"choices": [{"message": {"content": "SCENE: Porch."}}]},
+                )
+            raise AssertionError(f"Unexpected request: {req.url}")
+
         engine = LoomConversationEngine(
             settings=cfg,
             lock=load_loom_lock(LOCK_PATH),
-            http_transport=httpx.MockTransport(handler),
+            http_transport=httpx.MockTransport(size_handler),
         )
         ctx = LoomSessionContext(session_id="sess-prefill-1tok")
         await engine.prefill_session_context(ctx=ctx, snapshot_jpeg=big)
         assert seen_max_tokens == [72]
+        assert seen_image_sizes == [(640, 360)]
         await engine.aclose()
 
     asyncio.run(_run())

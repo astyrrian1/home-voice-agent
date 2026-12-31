@@ -27,7 +27,7 @@ from .loom_engine import (
     compute_adaptive_tts_hold,
     sanitize_tts_text,
 )
-from .loom_text import sanitize_tts_instructions
+from .loom_text import resolve_tts_tone_routing, sanitize_tts_instructions
 from .metrics import AgentMetrics
 from .observability import EventBus
 from .ports import HomePlatform, MediaTransport, VoiceEngine
@@ -743,14 +743,27 @@ class DoorbellOrchestrator:
                 instructions_override: str | None = (
                     clean_instructions or tone_instructions or zone_instructions or None
                 )
+                supports_instructions = (
+                    self.settings.loom_tts_supports_instructions
+                    if zone.tts_supports_instructions is None
+                    else zone.tts_supports_instructions
+                )
+                voice_override, atempo_override = resolve_tts_tone_routing(
+                    tone_key,
+                    supports_instructions=supports_instructions,
+                    tone_voices=self.settings.loom_tts_tone_voices,
+                    tone_atempo=self.settings.loom_tts_tone_atempo,
+                    base_voice=(zone.tts_voice or None),
+                    base_atempo=zone.tts_atempo,
+                )
                 ok = await self.loom.stream_tts_clause(
                     spoken_text,
                     generation_id=1,
                     is_cancelled=_is_cancelled,
                     on_tts_pcm24k=lambda chunk, g: queue.enqueue_pcm24k(chunk, generation_id=g),
                     instructions_override=instructions_override,
-                    voice_override=(zone.tts_voice or None),
-                    atempo_override=zone.tts_atempo,
+                    voice_override=voice_override,
+                    atempo_override=atempo_override,
                     supports_instructions_override=zone.tts_supports_instructions,
                 )
                 if not ok or _is_cancelled():

@@ -473,6 +473,95 @@ def _extract_raw_json_tool_objects(
     return "".join(out_parts), notification, end_requested
 
 
+def extract_completed_inline_tool_prefix(
+    raw_text: str,
+    *,
+    fallback_purpose: str = "",
+) -> tuple[str, OccupantNotification | None, bool]:
+    """Strip strictly valid, complete inline JSON tool objects mid-stream without touching partial braces."""
+    if not raw_text or "{" not in raw_text or "}" not in raw_text:
+        return raw_text, None, False
+    unwrapped = raw_text.replace('<|"|>', '"')
+    decoder = json.JSONDecoder()
+    out_parts: list[str] = []
+    notification: OccupantNotification | None = None
+    end_requested = False
+    cursor = 0
+    idx = 0
+    n = len(unwrapped)
+    while idx < n:
+        brace_idx = unwrapped.find("{", idx)
+        if brace_idx == -1:
+            break
+        try:
+            parsed, end_idx = decoder.raw_decode(unwrapped, brace_idx)
+        except json.JSONDecodeError:
+            # Never strip or recover incomplete/malformed braces mid-stream.
+            idx = brace_idx + 1
+            continue
+        if not isinstance(parsed, dict):
+            idx = brace_idx + 1
+            continue
+        fn_field = parsed.get("function")
+        if isinstance(fn_field, dict):
+            fn_name = str(fn_field.get("name") or "").strip()
+            nested_args = fn_field.get("arguments")
+        else:
+            fn_name = str(
+                parsed.get("name")
+                or parsed.get("tool")
+                or parsed.get("tool_name")
+                or fn_field
+                or ""
+            ).strip()
+            nested_args = parsed.get("arguments") or parsed.get("parameters")
+        if fn_name not in {"notify_occupants", "end_session", "stay_silent"}:
+            idx = brace_idx + 1
+            continue
+        kwargs: dict[str, str] = {}
+        for k, v in parsed.items():
+            if k in {
+                "name",
+                "tool",
+                "tool_name",
+                "function",
+                "arguments",
+                "parameters",
+                "type",
+                "id",
+            }:
+                continue
+            if isinstance(v, bool):
+                kwargs[k.strip()] = "true" if v else "false"
+            elif isinstance(v, str) and v.strip():
+                kwargs[k.strip()] = v.strip()
+        if isinstance(nested_args, dict):
+            for k, v in nested_args.items():
+                if isinstance(v, bool):
+                    kwargs[str(k).strip()] = "true" if v else "false"
+                elif isinstance(v, str) and v.strip():
+                    kwargs[str(k).strip()] = v.strip()
+        elif isinstance(nested_args, str) and nested_args.strip():
+            kwargs.update(_parse_inline_kwargs(nested_args))
+        if fn_name == "notify_occupants":
+            built = _build_notification_from_kwargs(kwargs, fallback_purpose=fallback_purpose)
+            if built is not None:
+                notification = built
+        elif fn_name == "end_session":
+            end_requested = True
+        out_parts.append(unwrapped[cursor:brace_idx])
+        out_parts.append(" ")
+        cursor = end_idx
+        idx = end_idx
+    if cursor == 0:
+        return raw_text, None, False
+    out_parts.append(unwrapped[cursor:])
+    stripped = "".join(out_parts)
+    if "{" in stripped or "}" in stripped or any(m in stripped for m in _INLINE_TOOL_MARKERS):
+        return raw_text, notification, end_requested
+    return stripped.lstrip(), notification, end_requested
+
+
 def extract_inline_tool_calls(
     raw_text: str,
     *,
@@ -521,8 +610,8 @@ def extract_ready_clause(
     *,
     is_first_clause: bool = False,
     min_split_chars: int = 85,
-    first_clause_min_chars: int = 28,
-    first_clause_soft_max_chars: int = 48,
+    first_clause_min_chars: int = 14,
+    first_clause_soft_max_chars: int = 42,
     first_clause_hard_max_chars: int = 76,
 ) -> tuple[str | None, str]:
     """Pop a complete sentence/clause early for TTS overlap while blocking inline tool leaks."""
@@ -634,6 +723,77 @@ def parse_structured_tool_outcomes(
 def has_stay_silent_tool_call(tool_accum: dict[int, dict[str, str]]) -> bool:
     """Return True if any structured tool call in tool_accum invoked stay_silent."""
     return any(item.get("name") == "stay_silent" for item in tool_accum.values())
+
+
+def apply_phonetic_replacements(text: str, replacements: dict[str, str]) -> str:
+    """Apply case-insensitive word-boundary phonetic replacements for non-IPA TTS engines."""
+    if not text or not replacements:
+        return text
+    items = sorted(
+        (
+            (str(word).strip(), str(rep).strip())
+            for word, rep in replacements.items()
+            if str(word).strip() and str(rep).strip()
+        ),
+        key=lambda pair: len(pair[0]),
+        reverse=True,
+    )
+    if not items:
+        return text
+    out = text
+    for clean_word, clean_rep in items:
+
+        def _replace(_match: re.Match[str], target: str = clean_rep) -> str:
+            return target
+
+        out = re.sub(
+            rf"\b{re.escape(clean_word)}\b",
+            _replace,
+            out,
+            flags=re.IGNORECASE,
+        )
+    return out
+
+
+def resolve_tts_tone_routing(
+    tone_or_cue: str | None,
+    *,
+    supports_instructions: bool,
+    tone_voices: dict[str, str],
+    tone_atempo: dict[str, float],
+    base_voice: str | None = None,
+    base_atempo: float | None = None,
+) -> tuple[str | None, float | None]:
+    """Map a tone name or inline cue to voice/atempo when instructions are unsupported."""
+    if supports_instructions or not tone_or_cue:
+        return base_voice, base_atempo
+    cue = tone_or_cue.strip().lower()
+    if not cue:
+        return base_voice, base_atempo
+
+    voice = base_voice
+    if tone_voices:
+        matched_voice = tone_voices.get(cue)
+        if not matched_voice:
+            for key in sorted(tone_voices, key=len, reverse=True):
+                if key and re.search(rf"\b{re.escape(key)}\b", cue):
+                    matched_voice = tone_voices[key]
+                    break
+        if matched_voice:
+            voice = matched_voice
+
+    atempo = base_atempo
+    if tone_atempo:
+        matched_atempo = tone_atempo.get(cue)
+        if matched_atempo is None:
+            for key in sorted(tone_atempo, key=len, reverse=True):
+                if key and re.search(rf"\b{re.escape(key)}\b", cue):
+                    matched_atempo = tone_atempo[key]
+                    break
+        if matched_atempo is not None:
+            atempo = matched_atempo
+
+    return voice, atempo
 
 
 def has_inline_stay_silent_call(raw_text: str) -> bool:
