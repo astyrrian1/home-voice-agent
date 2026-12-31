@@ -241,6 +241,87 @@ def normalize_and_pad_stt_pcm16_16k(
     return pad + core + pad
 
 
+def trim_audio_for_llm_pcm16_16k(
+    pcm_bytes: bytes,
+    *,
+    enabled: bool = True,
+    pad_ms: int = 200,
+    min_duration_ms: int = 500,
+    rms_threshold: float = 0.008,
+) -> bytes:
+    """Trim leading/trailing silence from 16 kHz mono PCM16 for multimodal LLM input.
+
+    Safety invariants:
+    - Returns exact unmodified bytes when ``enabled=False`` or ``len(pcm_bytes) < 2``.
+    - Analyzes 20 ms frames (320 samples @ 16 kHz mono int16 scaled by 1/32768.0).
+    - Preserves the original clip unmodified if no frame exceeds ``rms_threshold``
+      (never returns empty bytes).
+    - Pads active bounds by ``pad_ms`` on each side (clamped to clip bounds) and
+      expands symmetrically around center up to ``min_duration_ms`` when shorter
+      (or returns the full clip if the original is already shorter).
+    """
+    if not enabled or len(pcm_bytes) < 2:
+        return pcm_bytes
+
+    even_len = len(pcm_bytes) - (len(pcm_bytes) % 2)
+    total_samples = even_len // 2
+    sample_rate = 16000
+    samples_per_ms = sample_rate // 1000
+    frame_samples = 20 * samples_per_ms  # 320 samples (20 ms)
+    min_samples = max(0, int(min_duration_ms) * samples_per_ms)
+    if total_samples <= min_samples:
+        return pcm_bytes
+
+    samples = np.frombuffer(pcm_bytes[:even_len], dtype="<i2").astype(np.float64) / 32768.0
+    threshold = float(rms_threshold)
+
+    first_active: int | None = None
+    last_active: int | None = None
+    full_frames = total_samples // frame_samples
+    if full_frames > 0:
+        frames = samples[: full_frames * frame_samples].reshape(full_frames, frame_samples)
+        rms = np.sqrt(np.mean(frames * frames, axis=1))
+        active_indices = np.flatnonzero(rms > threshold)
+        if active_indices.size > 0:
+            first_active = int(active_indices[0]) * frame_samples
+            last_active = (int(active_indices[-1]) + 1) * frame_samples
+
+    rem_start = full_frames * frame_samples
+    if rem_start < total_samples:
+        rem = samples[rem_start:]
+        rem_rms = float(np.sqrt(np.mean(rem * rem)))
+        if rem_rms > threshold:
+            if first_active is None:
+                first_active = rem_start
+            last_active = total_samples
+
+    if first_active is None or last_active is None:
+        return pcm_bytes
+
+    pad_samples = max(0, int(pad_ms) * samples_per_ms)
+    trim_start = max(0, first_active - pad_samples)
+    trim_end = min(total_samples, last_active + pad_samples)
+
+    trimmed_len = trim_end - trim_start
+    if trimmed_len < min_samples:
+        deficit = min_samples - trimmed_len
+        expand_left = deficit // 2
+        expand_right = deficit - expand_left
+        new_start = trim_start - expand_left
+        new_end = trim_end + expand_right
+        if new_start < 0:
+            new_end = min(total_samples, new_end - new_start)
+            new_start = 0
+        if new_end > total_samples:
+            new_start = max(0, new_start - (new_end - total_samples))
+            new_end = total_samples
+        trim_start, trim_end = new_start, new_end
+
+    if trim_start == 0 and trim_end == total_samples:
+        return pcm_bytes
+    return pcm_bytes[trim_start * 2 : trim_end * 2]
+
+
 def compute_adaptive_tts_hold(text: str, *, scale: float = 1.0) -> tuple[int, float]:
     """Compute vocoder cushion (frames, max_hold_seconds) scaled to reply length and TTS RTF.
 

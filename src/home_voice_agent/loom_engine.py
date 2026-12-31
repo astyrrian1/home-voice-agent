@@ -36,6 +36,7 @@ from .loom_text import (
     resolve_tts_tone_routing,
     sanitize_tts_instructions,
     sanitize_tts_text,
+    trim_audio_for_llm_pcm16_16k,
 )
 from .metrics import AgentMetrics
 from .prompts import (
@@ -292,16 +293,35 @@ def _encode_pcm_multipart(model_id: str, pcm16_16k: bytes) -> tuple[bytes, str]:
     return body, f"multipart/form-data; boundary={boundary}"
 
 
-def _encode_wav_multipart(model_id: str, pcm16_16k: bytes) -> tuple[bytes, str]:
-    """Wrap 16 kHz mono PCM16 in a standard RIFF/WAVE container for generic OpenAI-compatible STT servers."""
+def _encode_wav_bytes_16k(pcm16_16k: bytes) -> bytes:
+    """Wrap 16 kHz mono PCM16 in a standard RIFF/WAVE container bounded by MAX_STT_BYTES_16K."""
     bounded = pcm16_16k[:MAX_STT_BYTES_16K]
+    even_len = len(bounded) - (len(bounded) % 2)
+    bounded = bounded[:even_len]
     wav_buf = io.BytesIO()
     with wave.open(wav_buf, "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
         wf.setframerate(16000)
         wf.writeframes(bounded)
-    wav_bytes = wav_buf.getvalue()
+    return wav_buf.getvalue()
+
+
+def _build_audio_input_part(pcm16_16k: bytes, *, trim_silence: bool = False) -> dict[str, Any]:
+    """Encode bounded 16 kHz mono PCM16 as an OpenAI-compatible input_audio content part."""
+    prepared = trim_audio_for_llm_pcm16_16k(pcm16_16k, enabled=trim_silence)
+    return {
+        "type": "input_audio",
+        "input_audio": {
+            "data": base64.b64encode(_encode_wav_bytes_16k(prepared)).decode("ascii"),
+            "format": "wav",
+        },
+    }
+
+
+def _encode_wav_multipart(model_id: str, pcm16_16k: bytes) -> tuple[bytes, str]:
+    """Wrap 16 kHz mono PCM16 in a standard RIFF/WAVE container for generic OpenAI-compatible STT servers."""
+    wav_bytes = _encode_wav_bytes_16k(pcm16_16k)
     boundary = f"----HomeVoiceOpenAI{uuid.uuid4().hex}"
     body = b"".join(
         [
@@ -1148,6 +1168,7 @@ class LoomConversationEngine:
         prior_pending_note = ctx.pending_camera_note
         prior_interrupted_note = ctx.interrupted_assistant_note
         prior_interrupted_user = ctx.interrupted_user_text
+        prior_notified_occupants = ctx.notified_occupants
         user_turn_content = transcript
         if ctx.pending_camera_note:
             user_turn_content = (
@@ -1166,36 +1187,112 @@ class LoomConversationEngine:
                 f"{user_turn_content}"
             )
             ctx.interrupted_user_text = ""
+        attach_audio_input = (
+            self.settings.loom_audio_input_enabled
+            and len(pcm16_16k) >= 2
+            and override_visitor_text is None
+        )
+        fallback_user_text = user_turn_content
         if ctx.messages[-1]["role"] == "user" and isinstance(ctx.messages[-1].get("content"), str):
             # Maintain strict user/assistant alternation if a prior turn failed before replying
+            fallback_user_text = f"{ctx.messages[-1]['content']}\n{user_turn_content}"
+            user_content: Any = (
+                [
+                    _build_audio_input_part(
+                        pcm16_16k,
+                        trim_silence=self.settings.loom_audio_trim_silence,
+                    ),
+                    {"type": "text", "text": fallback_user_text},
+                ]
+                if attach_audio_input
+                else fallback_user_text
+            )
             ctx.messages[-1] = {
                 "role": "user",
-                "content": f"{ctx.messages[-1]['content']}\n{user_turn_content}",
+                "content": user_content,
             }
         else:
-            ctx.messages.append({"role": "user", "content": user_turn_content})
+            user_content = (
+                [
+                    _build_audio_input_part(
+                        pcm16_16k,
+                        trim_silence=self.settings.loom_audio_trim_silence,
+                    ),
+                    {"type": "text", "text": user_turn_content},
+                ]
+                if attach_audio_input
+                else user_turn_content
+            )
+            ctx.messages.append({"role": "user", "content": user_content})
 
         spoken_clauses: list[str] = []
         tool_boundary_state: dict[str, Any] = {"entered": False, "ckpt": prior_checkpoint}
         try:
-            return await self._stream_llm_and_tts(
-                ctx=ctx,
-                visitor_transcript=transcript,
-                stt_latency_seconds=stt_sec,
-                turn_t0=turn_t0,
-                generation_id=generation_id,
-                is_cancelled=is_cancelled,
-                on_tts_pcm24k=on_tts_pcm24k,
-                on_tts_clause_start=on_tts_clause_start,
-                on_notification=on_notification,
-                pre_messages=prior_messages,
-                pre_ckpt=prior_checkpoint,
-                pre_pending_note=prior_pending_note,
-                pre_interrupted_note=prior_interrupted_note,
-                pre_interrupted_user_text=prior_interrupted_user,
-                spoken_clauses=spoken_clauses,
-                tool_boundary_state=tool_boundary_state,
-            )
+            try:
+                return await self._stream_llm_and_tts(
+                    ctx=ctx,
+                    visitor_transcript=transcript,
+                    stt_latency_seconds=stt_sec,
+                    turn_t0=turn_t0,
+                    generation_id=generation_id,
+                    is_cancelled=is_cancelled,
+                    on_tts_pcm24k=on_tts_pcm24k,
+                    on_tts_clause_start=on_tts_clause_start,
+                    on_notification=on_notification,
+                    pre_messages=prior_messages,
+                    pre_ckpt=prior_checkpoint,
+                    pre_pending_note=prior_pending_note,
+                    pre_interrupted_note=prior_interrupted_note,
+                    pre_interrupted_user_text=prior_interrupted_user,
+                    spoken_clauses=spoken_clauses,
+                    tool_boundary_state=tool_boundary_state,
+                )
+            except httpx.HTTPStatusError as exc:
+                status_code = exc.response.status_code if exc.response is not None else 0
+                is_chat_request = (
+                    exc.request is not None
+                    and exc.request.url.path.rstrip("/").endswith("/chat/completions")
+                )
+                if (
+                    not attach_audio_input
+                    or not is_chat_request
+                    or status_code not in (400, 422)
+                    or spoken_clauses
+                    or bool(tool_boundary_state["entered"])
+                    or ctx.notified_occupants != prior_notified_occupants
+                ):
+                    raise
+                LOGGER.warning(
+                    "LLM rejected input_audio with HTTP %d on %s; retrying with plain text transcript.",
+                    status_code,
+                    ctx.session_id,
+                )
+                ctx.messages[:] = prior_messages
+                ctx.loom_checkpoint = prior_checkpoint
+                if ctx.messages[-1]["role"] == "user" and isinstance(
+                    ctx.messages[-1].get("content"), str
+                ):
+                    ctx.messages[-1] = {"role": "user", "content": fallback_user_text}
+                else:
+                    ctx.messages.append({"role": "user", "content": fallback_user_text})
+                return await self._stream_llm_and_tts(
+                    ctx=ctx,
+                    visitor_transcript=transcript,
+                    stt_latency_seconds=stt_sec,
+                    turn_t0=turn_t0,
+                    generation_id=generation_id,
+                    is_cancelled=is_cancelled,
+                    on_tts_pcm24k=on_tts_pcm24k,
+                    on_tts_clause_start=on_tts_clause_start,
+                    on_notification=on_notification,
+                    pre_messages=prior_messages,
+                    pre_ckpt=prior_checkpoint,
+                    pre_pending_note=prior_pending_note,
+                    pre_interrupted_note=prior_interrupted_note,
+                    pre_interrupted_user_text=prior_interrupted_user,
+                    spoken_clauses=spoken_clauses,
+                    tool_boundary_state=tool_boundary_state,
+                )
         except asyncio.CancelledError:
             entered = bool(tool_boundary_state["entered"])
             _rollback_barge_in(

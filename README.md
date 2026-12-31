@@ -166,8 +166,9 @@ home-voice-agent/
 │   └── silero_vad_v5.onnx           # SHA-256 verified Silero VAD v5 ONNX weights (MIT)
 ├── docs/
 │   ├── architecture.md              # Audio pipeline, barge-in, KV reuse & security design
-│   ├── benchmarks/                  # End-to-end Loom vs. Legacy Halo power-mode reports
-│   └── deployment.md                # Halo AI Quadlet, go2rtc, HA & Frigate setup guide
+│   ├── benchmarks/                  # E2E power-mode, Kokoro/Qwen3 & TTS quant reports
+│   ├── deployment.md                # Halo AI Quadlet, go2rtc, HA & Frigate setup guide
+│   └── next-generation-speech-roadmap.md # Strix Halo + Loom speech model viability & rollout plan
 ├── compose.example.yaml             # 5-minute Docker/Podman Compose quickstart
 ├── locks/
 │   └── loom-models.json             # Pinned HRX Loom STT, VLM, and TTS model lockfile

@@ -195,6 +195,10 @@ class Settings(BaseSettings):
     loom_vision_max_width: int = Field(
         default=800, ge=0, le=4096, validation_alias="LOOM_VISION_MAX_WIDTH"
     )
+    loom_audio_input_enabled: bool = Field(
+        default=False, validation_alias="LOOM_AUDIO_INPUT_ENABLED"
+    )
+    loom_audio_trim_silence: bool = Field(default=True, validation_alias="LOOM_AUDIO_TRIM_SILENCE")
     loom_request_timeout_seconds: float = Field(
         default=15.0, validation_alias="LOOM_REQUEST_TIMEOUT_SECONDS"
     )
