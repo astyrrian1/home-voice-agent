@@ -654,6 +654,17 @@ def test_realtime_stream_exchange_handles_barge_in_and_cancellation() -> None:
     assert fake_ws.sent[3] == {"type": "session.barge_in"}
 
 
+def test_omni_engine_build_system_prompt_is_idempotent() -> None:
+    from home_voice_agent.loom_engine import LoomSessionContext
+
+    lock = load_loom_lock(DEFAULT_LOCK_PATH)
+    metrics = AgentMetrics(passive_mode=True)
+    cfg = Settings(passive_mode=True, stack_profile="loom-qwen3-omni-hybrid")
+    engine = LoomOmniEngine(settings=cfg, lock=lock, metrics=metrics)
+    prompt = engine._build_system_prompt(LoomSessionContext(session_id="s-omni-idem"))
+    assert prompt.count("QWEN3-OMNI GUARDRAILS:") == 1
+
+
 def test_omni_strip_unclosed_think_block() -> None:
     assert strip_omni_role_prefix("Hello <think>internal reasoning") == "Hello"
     assert strip_omni_role_prefix("<think>never closed") == ""

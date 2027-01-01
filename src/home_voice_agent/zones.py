@@ -59,6 +59,8 @@ class VoiceZoneConfig:
     ha_camera_entity: str | None = None
     notification_prefix: str | None = None
     prompt_overlay_path: Path | None = None
+    llm_model: str | None = None
+    tts_model: str | None = None
     tts_voice: str | None = None
     tts_instructions: str | None = None
     tts_atempo: float | None = None
@@ -112,6 +114,9 @@ class VoiceZoneConfig:
             "ha_door_sensor_entity": self.ha_door_sensor_entity,
             "ha_camera_entity": self.ha_camera_entity,
             "notification_prefix": self.notification_prefix,
+            "llm_model": self.llm_model,
+            "tts_model": self.tts_model,
+            "tts_voice": self.tts_voice,
             "active": active,
         }
 
@@ -164,6 +169,15 @@ def _optional_str(raw: object) -> str | None:
     if raw is None:
         return None
     text = str(raw).strip()
+    return text or None
+
+
+def _parse_optional_model_str(raw: object, *, field_name: str, zone_id: str) -> str | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise ValueError(f"Zone {zone_id!r} field {field_name!r} must be a string")
+    text = raw.strip()
     return text or None
 
 
@@ -379,6 +393,16 @@ def load_zones_config(settings: Settings) -> tuple[VoiceZoneConfig, ...]:
                 ha_camera_entity=_optional_str(entry.get("ha_camera_entity")),
                 notification_prefix=_optional_str(entry.get("notification_prefix")),
                 prompt_overlay_path=overlay_path,
+                llm_model=_parse_optional_model_str(
+                    entry.get("llm_model"),
+                    field_name="llm_model",
+                    zone_id=zone_id,
+                ),
+                tts_model=_parse_optional_model_str(
+                    entry.get("tts_model"),
+                    field_name="tts_model",
+                    zone_id=zone_id,
+                ),
                 tts_voice=_optional_str(entry.get("tts_voice")),
                 tts_instructions=_optional_str(entry.get("tts_instructions")),
                 tts_atempo=_parse_optional_float(

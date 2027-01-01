@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import json
 import sys
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
@@ -1144,3 +1145,758 @@ zones:
             stop_mic.set()
 
     asyncio.run(_run())
+
+
+def test_per_zone_model_routing_config_validation_and_public_api(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "zones.yaml"
+    cfg_path.write_text(
+        """
+zones:
+  - zone_id: front_door
+    display_name: Front Door
+    capabilities: [duplex, announce]
+    go2rtc_rtsp_url: rtsp://192.0.2.10:8554/front?audio
+    go2rtc_talk_stream: front_talk
+    llm_model: "   "
+    tts_model: ""
+  - zone_id: primary_suite
+    display_name: Primary Suite
+    capabilities: [duplex, announce]
+    go2rtc_rtsp_url: rtsp://192.0.2.10:8554/suite?audio
+    go2rtc_talk_stream: suite_talk
+    llm_model: "  qwen3-omni-thinker  "
+    tts_model: "  qwen3-omni-speech  "
+    tts_voice: chelsie
+""",
+        encoding="utf-8",
+    )
+    cfg = Settings(
+        passive_mode=True,
+        zones_config_path=cfg_path,
+        event_api_token=SecretStr("secret-tok"),
+    )
+    zones = load_zones_config(cfg)
+    assert zones[0].llm_model is None
+    assert zones[0].tts_model is None
+    assert zones[1].llm_model == "qwen3-omni-thinker"
+    assert zones[1].tts_model == "qwen3-omni-speech"
+    assert zones[1].tts_voice == "chelsie"
+
+    async def _check_api() -> None:
+        api_cfg = cfg.model_copy(update={"passive_mode": False})
+        plat = StandalonePlatform(settings=api_cfg)
+        engine = LoomConversationEngine(
+            settings=api_cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=_mock_loom_handler(),
+        )
+        front_bridge = _FakeZoneBridge("front_talk")
+        suite_bridge = _FakeZoneBridge("suite_talk")
+        orch = DoorbellOrchestrator(
+            settings=api_cfg,
+            ha=plat,
+            loom=engine,
+            go2rtc=front_bridge,
+            aec_factory=lambda: _FakeZoneAec(),  # type: ignore[arg-type, return-value]
+            mic_stream_factory=lambda: _empty_async_gen(),
+            zones=zones,
+            zone_bridges={"front_door": front_bridge, "primary_suite": suite_bridge},
+        )
+        app = create_app(settings=api_cfg)
+        app.state.orchestrator = orch
+        try:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 55555)),
+                base_url="http://127.0.0.1",
+            ) as client:
+                resp = await client.get("/v1/zones", headers={"Authorization": "Bearer secret-tok"})
+                assert resp.status_code == 200
+                by_id = {z["zone_id"]: z for z in resp.json()["zones"]}
+                assert by_id["front_door"]["llm_model"] is None
+                assert by_id["front_door"]["tts_model"] is None
+                assert by_id["primary_suite"]["llm_model"] == "qwen3-omni-thinker"
+                assert by_id["primary_suite"]["tts_model"] == "qwen3-omni-speech"
+                assert by_id["primary_suite"]["tts_voice"] == "chelsie"
+        finally:
+            await engine.aclose()
+
+    asyncio.run(_check_api())
+
+    for bad_field, bad_val in (
+        ("llm_model", "true"),
+        ("tts_model", "123"),
+        ("llm_model", "[a, b]"),
+        ("tts_model", "{a: 1}"),
+    ):
+        bad_path = tmp_path / f"bad_{bad_field}_{abs(hash(bad_val))}.yaml"
+        bad_path.write_text(
+            f"""
+zones:
+  - zone_id: primary_suite
+    capabilities: [announce]
+    go2rtc_talk_stream: suite_talk
+    {bad_field}: {bad_val}
+""",
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match=bad_field):
+            load_zones_config(Settings(passive_mode=True, zones_config_path=bad_path))
+
+
+def test_per_zone_model_routing_runtime_isolation_and_omni_hooks(tmp_path: Path) -> None:
+    from home_voice_agent.loom_engine import LoomConversationEngine, LoomSessionContext
+    from home_voice_agent.loom_lock import load_loom_lock
+    from home_voice_agent.settings import DEFAULT_LOCK_PATH
+
+    chat_bodies: list[dict[str, Any]] = []
+    tts_bodies: list[dict[str, Any]] = []
+    pcm_chunk = b"\x01\x00" * 480
+
+    def _sse(events: list[dict[str, Any]]) -> bytes:
+        return (
+            b"".join(f"data: {json.dumps(ev)}\n\n".encode() for ev in events) + b"data: [DONE]\n\n"
+        )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/chat/completions":
+            body = json.loads(request.content.decode("utf-8"))
+            chat_bodies.append(body)
+            model = body["model"]
+            has_tool = any(m.get("role") == "tool" for m in body["messages"])
+            # Styled announcement request has no tools.
+            if not body.get("tools"):
+                return httpx.Response(
+                    200,
+                    json={"choices": [{"message": {"content": "Package at the door."}}]},
+                )
+            if not has_tool:
+                # Simulate empty content + notify_occupants tool call.
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/event-stream"},
+                    content=_sse(
+                        [
+                            {
+                                "choices": [
+                                    {
+                                        "delta": {
+                                            "tool_calls": [
+                                                {
+                                                    "index": 0,
+                                                    "id": "call_1",
+                                                    "function": {
+                                                        "name": "notify_occupants",
+                                                        "arguments": json.dumps(
+                                                            {"purpose": "delivery"}
+                                                        ),
+                                                    },
+                                                }
+                                            ]
+                                        }
+                                    }
+                                ]
+                            }
+                        ]
+                    ),
+                )
+            # Step 2: test role prefix stripping on Omni and normal text on Gemma.
+            reply_text = "Assistant: Thanks, let me check." if "omni" in model else "One moment."
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=_sse([{"choices": [{"delta": {"content": reply_text}}]}]),
+            )
+        if request.url.path == "/v1/audio/speech":
+            body = json.loads(request.content.decode("utf-8"))
+            tts_bodies.append(body)
+            return httpx.Response(200, content=pcm_chunk)
+        return httpx.Response(404)
+
+    async def _run() -> None:
+        settings = Settings(
+            passive_mode=False,
+            home_platform="standalone",
+            media_transport="null",
+            aec_require_native_engine=False,
+            loom_speech_url="http://127.0.0.1:13320",
+            loom_llm_url="http://127.0.0.1:13321",
+            loom_tts_url="http://127.0.0.1:13320",
+            loom_tts_model="Qwen/Qwen3-TTS-12Hz-1.7B",
+            loom_tts_voice="aiden",
+            loom_tts_supports_instructions=False,
+            loom_tts_tone_voices={
+                "friendly": "aiden",
+                "firm": "gravelly",
+                "neutral": "aiden",
+            },
+            loom_audio_input_enabled=False,
+            live_vision_greeting=False,
+        )
+        lock = load_loom_lock(DEFAULT_LOCK_PATH)
+        engine = LoomConversationEngine(
+            settings=settings,
+            lock=lock,
+            http_transport=httpx.MockTransport(handler),
+        )
+        engine.llm_model_id = "google/gemma-4-E4B-it"
+        engine.tts_model_id = "Qwen/Qwen3-TTS-12Hz-1.7B"
+
+        try:
+            # 1. Default zone (no overrides): Gemma spoken-first prompt, None Step-2 content, Qwen3-TTS tone_voices active.
+            gemma_ctx = LoomSessionContext(session_id="s-front", zone_id="front_door")
+            gemma_res = await engine.run_visitor_turn(
+                ctx=gemma_ctx,
+                pcm16_16k=b"\x00\x00" * 1600,
+                generation_id=1,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+                override_visitor_text="Hello, I have a delivery.",
+            )
+            assert gemma_res.assistant_reply == "One moment."
+            gemma_step1, gemma_step2 = chat_bodies[0], chat_bodies[1]
+            assert gemma_step1["model"] == "google/gemma-4-E4B-it"
+            assert "QWEN3-OMNI GUARDRAILS:" not in gemma_step1["messages"][0]["content"]
+            gemma_asst = next(m for m in gemma_step2["messages"] if m.get("tool_calls"))
+            assert gemma_asst["content"] is None
+            gemma_tool = next(m for m in gemma_step2["messages"] if m.get("role") == "tool")
+            assert "next_action" not in json.loads(gemma_tool["content"])
+            assert tts_bodies[-1]["model"] == "Qwen/Qwen3-TTS-12Hz-1.7B"
+            assert tts_bodies[-1]["voice"] == "aiden"
+
+            # 2. Primary suite Omni + Wave 7 Speech override: Qwen3-Omni hooks + tone_voices isolated.
+            chat_bodies.clear()
+            tts_bodies.clear()
+            omni_ctx = LoomSessionContext(
+                session_id="s-suite",
+                zone_id="primary_suite",
+                llm_model="qwen3-omni-thinker",
+                tts_model="qwen3-omni-speech",
+                tts_voice="chelsie",
+            )
+            omni_res = await engine.run_visitor_turn(
+                ctx=omni_ctx,
+                pcm16_16k=b"\x00\x00" * 1600,
+                generation_id=2,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+                override_visitor_text="Hi, I have a delivery.",
+            )
+            assert omni_res.assistant_reply == "Thanks, let me check."
+            omni_step1, omni_step2 = chat_bodies[0], chat_bodies[1]
+            assert omni_step1["model"] == "qwen3-omni-thinker"
+            assert "QWEN3-OMNI GUARDRAILS:" in omni_step1["messages"][0]["content"]
+            omni_asst = next(m for m in omni_step2["messages"] if m.get("tool_calls"))
+            assert omni_asst["content"] == ""
+            omni_tool = next(m for m in omni_step2["messages"] if m.get("role") == "tool")
+            assert "next_action" in json.loads(omni_tool["content"])
+            assert tts_bodies[-1]["model"] == "qwen3-omni-speech"
+            assert tts_bodies[-1]["voice"] == "chelsie"
+
+            # Verify inline tone cue cannot leak global aiden onto qwen3-omni-speech.
+            voice_ov, _ = engine._resolve_inline_tone_voice_and_atempo(omni_ctx, "friendly")
+            assert voice_ov == "chelsie"
+
+            # 3. Config A: qwen3-omni-thinker + global Qwen3-TTS aiden.
+            tts_bodies.clear()
+            cfg_a_ctx = LoomSessionContext(
+                session_id="s-suite-a",
+                zone_id="primary_suite",
+                llm_model="qwen3-omni-thinker",
+                tts_model="Qwen/Qwen3-TTS-12Hz-1.7B",
+                tts_voice="aiden",
+            )
+            await engine.stream_tts_clause(
+                "Hello from config A.",
+                generation_id=3,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+                voice_override="aiden",
+                tts_model_override=cfg_a_ctx.tts_model,
+            )
+            assert tts_bodies[-1]["model"] == "Qwen/Qwen3-TTS-12Hz-1.7B"
+            assert tts_bodies[-1]["voice"] == "aiden"
+
+            # 4. Orchestrator cached-greeting isolation & announce routing.
+            plat = StandalonePlatform(settings=settings)
+            front_zone = VoiceZoneConfig(
+                zone_id="front_door",
+                display_name="Front Door",
+                capabilities=frozenset({"duplex", "announce"}),
+                aec_stream_delay_ms=0,
+            )
+            suite_zone = VoiceZoneConfig(
+                zone_id="primary_suite",
+                display_name="Primary Suite",
+                capabilities=frozenset({"duplex", "announce"}),
+                aec_stream_delay_ms=0,
+                llm_model="qwen3-omni-thinker",
+                tts_model="qwen3-omni-speech",
+                tts_voice="chelsie",
+            )
+            front_bridge = _FakeZoneBridge("front_talk")
+            suite_bridge = _FakeZoneBridge("suite_talk")
+            stop_mic = asyncio.Event()
+
+            async def _hold_mic() -> AsyncIterator[bytes]:
+                await stop_mic.wait()
+                if False:
+                    yield b""
+
+            orch = DoorbellOrchestrator(
+                settings=settings,
+                ha=plat,
+                loom=engine,
+                go2rtc=front_bridge,
+                aec_factory=lambda: _FakeZoneAec(),  # type: ignore[arg-type, return-value]
+                mic_stream_factory=_hold_mic,
+                zones=(front_zone, suite_zone),
+                zone_bridges={"front_door": front_bridge, "primary_suite": suite_bridge},
+            )
+            # No cached greeting yet: primary_suite live greeting must NOT populate global cache.
+            tts_bodies.clear()
+            ok_suite, _ = await orch.start_session(zone_id="primary_suite")
+            assert ok_suite is True
+            assert orch._active is not None
+            if orch._active.turn_task is not None:
+                await orch._active.turn_task
+            assert tts_bodies[-1]["model"] == "qwen3-omni-speech"
+            assert tts_bodies[-1]["voice"] == "chelsie"
+            assert orch._cached_greeting_pcm24k == b""
+            await orch.stop_active_session(reason="done")
+
+            # Seed default front_door greeting cache; primary_suite must still bypass it.
+            orch._cached_greeting_pcm24k = b"\x02\x00" * 480
+            tts_bodies.clear()
+            ok_front, _ = await orch.start_session(zone_id="front_door")
+            assert ok_front is True
+            assert tts_bodies == []  # used cached greeting
+            await orch.stop_active_session(reason="done")
+
+            ok_suite2, _ = await orch.start_session(zone_id="primary_suite")
+            assert ok_suite2 is True
+            assert orch._active is not None
+            if orch._active.turn_task is not None:
+                await orch._active.turn_task
+            assert tts_bodies[-1]["model"] == "qwen3-omni-speech"
+            assert tts_bodies[-1]["voice"] == "chelsie"
+            await orch.stop_active_session(reason="done")
+
+            # Announce on primary_suite with friendly/neutral must NOT leak aiden.
+            chat_bodies.clear()
+            tts_bodies.clear()
+            ann_res = await orch.announce(
+                zone_id="primary_suite",
+                mode="styled",
+                directive="Let them know a package arrived.",
+                tone="friendly",
+            )
+            assert ann_res.ok is True
+            assert chat_bodies[-1]["model"] == "qwen3-omni-thinker"
+            assert tts_bodies[-1]["model"] == "qwen3-omni-speech"
+            assert tts_bodies[-1]["voice"] == "chelsie"
+
+            ann_verb = await orch.announce(
+                zone_id="primary_suite",
+                mode="verbatim",
+                text="Test verbatim.",
+                tone="neutral",
+            )
+            assert ann_verb.ok is True
+            assert tts_bodies[-1]["model"] == "qwen3-omni-speech"
+            assert tts_bodies[-1]["voice"] == "chelsie"
+
+            # Announce on front_door continues using global model + tone_voices.
+            tts_bodies.clear()
+            ann_front = await orch.announce(
+                zone_id="front_door",
+                mode="verbatim",
+                text="Front door test.",
+                tone="firm",
+            )
+            assert ann_front.ok is True
+            assert tts_bodies[-1]["model"] == "Qwen/Qwen3-TTS-12Hz-1.7B"
+            assert tts_bodies[-1]["voice"] == "gravelly"
+
+            # Config A via announce: llm_model=qwen3-omni-thinker + tts_model==global keeps tone_voices active.
+            cfg_a_zone = VoiceZoneConfig(
+                zone_id="suite_cfg_a",
+                display_name="Suite Config A",
+                capabilities=frozenset({"duplex", "announce"}),
+                aec_stream_delay_ms=0,
+                llm_model="qwen3-omni-thinker",
+                tts_model="Qwen/Qwen3-TTS-12Hz-1.7B",
+                tts_voice="aiden",
+            )
+            orch._zones["suite_cfg_a"] = cfg_a_zone
+            orch._zone_bridges["suite_cfg_a"] = _FakeZoneBridge("suite_a_talk")
+            tts_bodies.clear()
+            ann_cfg_a = await orch.announce(
+                zone_id="suite_cfg_a",
+                mode="verbatim",
+                text="Config A firm test.",
+                tone="firm",
+            )
+            assert ann_cfg_a.ok is True
+            assert tts_bodies[-1]["model"] == "Qwen/Qwen3-TTS-12Hz-1.7B"
+            assert tts_bodies[-1]["voice"] == "gravelly"
+
+            # HIGH #5: _speak_owner_utterance on cold context adapts Omni prompt and leaves Gemma untouched.
+            ok_suite_owner, _ = await orch.start_session(zone_id="primary_suite")
+            assert ok_suite_owner is True
+            assert orch._active is not None
+            orch._active.context.messages.clear()
+            suite_gen = orch._active.barge_in.begin_assistant_turn()
+            await orch._speak_owner_utterance(orch._active, "One moment please.", suite_gen)
+            assert "QWEN3-OMNI GUARDRAILS:" in orch._active.context.messages[0]["content"]
+            await orch.stop_active_session(reason="done")
+
+            ok_front_owner, _ = await orch.start_session(zone_id="front_door")
+            assert ok_front_owner is True
+            assert orch._active is not None
+            orch._active.context.messages.clear()
+            front_gen = orch._active.barge_in.begin_assistant_turn()
+            await orch._speak_owner_utterance(orch._active, "One moment please.", front_gen)
+            assert "QWEN3-OMNI GUARDRAILS:" not in orch._active.context.messages[0]["content"]
+            await orch.stop_active_session(reason="done")
+            stop_mic.set()
+        finally:
+            stop_mic.set()
+            await engine.aclose()
+
+    asyncio.run(_run())
+
+
+def test_per_zone_omni_trailing_clause_agent_event_and_think_stripping() -> None:
+    from home_voice_agent.loom_engine import LoomConversationEngine, LoomSessionContext
+    from home_voice_agent.loom_lock import load_loom_lock
+    from home_voice_agent.settings import DEFAULT_LOCK_PATH
+
+    chat_bodies: list[dict[str, Any]] = []
+    tts_bodies: list[dict[str, Any]] = []
+    mode: dict[str, str] = {"kind": "trailing"}
+
+    def _sse(events: list[dict[str, Any]]) -> bytes:
+        return (
+            b"".join(f"data: {json.dumps(ev)}\n\n".encode() for ev in events) + b"data: [DONE]\n\n"
+        )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/chat/completions":
+            body = json.loads(request.content.decode("utf-8"))
+            chat_bodies.append(body)
+            if mode["kind"] == "styled":
+                return httpx.Response(
+                    200,
+                    json={
+                        "choices": [
+                            {
+                                "message": {
+                                    "content": "<think>internal</think>Assistant: Please leave it there."
+                                }
+                            }
+                        ]
+                    },
+                )
+            if mode["kind"] == "agent_event":
+                has_tool = any(m.get("role") == "tool" for m in body["messages"])
+                if not has_tool:
+                    return httpx.Response(
+                        200,
+                        headers={"content-type": "text/event-stream"},
+                        content=_sse(
+                            [
+                                {
+                                    "choices": [
+                                        {
+                                            "delta": {
+                                                "tool_calls": [
+                                                    {
+                                                        "index": 0,
+                                                        "id": "call_ev",
+                                                        "function": {
+                                                            "name": "end_session",
+                                                            "arguments": "{}",
+                                                        },
+                                                    }
+                                                ]
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        ),
+                    )
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/event-stream"},
+                    content=_sse([{"choices": [{"delta": {"content": ""}}]}]),
+                )
+            # "trailing" and "greeting": single-step reply with no terminating punctuation/newline flush.
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=_sse(
+                    [
+                        {
+                            "choices": [
+                                {"delta": {"content": "<think>hmm</think>Assistant: Sure thing"}}
+                            ]
+                        }
+                    ]
+                ),
+            )
+        if request.url.path == "/v1/audio/speech":
+            tts_bodies.append(json.loads(request.content.decode("utf-8")))
+            return httpx.Response(200, content=b"\x01\x00" * 160)
+        return httpx.Response(404)
+
+    async def _run() -> None:
+        settings = Settings(
+            passive_mode=True,
+            loom_tts_model="Qwen/Qwen3-TTS-12Hz-1.7B",
+            loom_tts_voice="aiden",
+            loom_tts_supports_instructions=False,
+            loom_tts_tone_voices={"friendly": "aiden", "neutral": "aiden"},
+            loom_audio_input_enabled=False,
+        )
+        engine = LoomConversationEngine(
+            settings=settings,
+            lock=load_loom_lock(DEFAULT_LOCK_PATH),
+            http_transport=httpx.MockTransport(handler),
+        )
+        try:
+            ctx = LoomSessionContext(
+                session_id="s-suite-trail",
+                zone_id="primary_suite",
+                llm_model="qwen3-omni-thinker",
+                tts_model="qwen3-omni-speech",
+                tts_voice="chelsie",
+            )
+            # CRITICAL #1: Step-1 trailing clause routes to qwen3-omni-speech / chelsie.
+            res = await engine.run_visitor_turn(
+                ctx=ctx,
+                pcm16_16k=b"\x00\x00" * 1600,
+                generation_id=1,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+                override_visitor_text="Thanks!",
+            )
+            assert res.assistant_reply == "Sure thing"
+            assert tts_bodies[-1]["model"] == "qwen3-omni-speech"
+            assert tts_bodies[-1]["voice"] == "chelsie"
+            assert tts_bodies[-1]["input"] == "Sure thing"
+
+            # HIGH #4: run_live_vision_greeting strips <think> and Assistant: for Omni.
+            mode["kind"] = "greeting"
+            tts_bodies.clear()
+            g_ctx = LoomSessionContext(
+                session_id="s-suite-greet",
+                zone_id="primary_suite",
+                llm_model="qwen3-omni-thinker",
+                tts_model="qwen3-omni-speech",
+                tts_voice="chelsie",
+            )
+            g_res = await engine.run_live_vision_greeting(
+                ctx=g_ctx,
+                snapshot_jpeg=None,
+                generation_id=2,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+            )
+            assert g_res.assistant_reply == "Sure thing"
+            assert tts_bodies[-1]["model"] == "qwen3-omni-speech"
+            assert tts_bodies[-1]["voice"] == "chelsie"
+            assert tts_bodies[-1]["input"] == "Sure thing"
+
+            # HIGH #4: generate_styled_announcement strips <think> and Assistant: for Omni.
+            mode["kind"] = "styled"
+            styled = await engine.generate_styled_announcement(
+                directive="Tell them where to leave it.",
+                llm_model_override="qwen3-omni-thinker",
+            )
+            assert styled == "Please leave it there."
+
+            # HIGH #3: run_agent_event sends next_action in Step 2 and triggers empty-reply fallback.
+            mode["kind"] = "agent_event"
+            chat_bodies.clear()
+            tts_bodies.clear()
+            ev_ctx = LoomSessionContext(
+                session_id="s-suite-ev",
+                zone_id="primary_suite",
+                llm_model="qwen3-omni-thinker",
+                tts_model="qwen3-omni-speech",
+                tts_voice="chelsie",
+            )
+            ev_res = await engine.run_agent_event(
+                ctx=ev_ctx,
+                event_text="[Event: owner said decline and close.]",
+                generation_id=3,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+            )
+            assert ev_res.end_session_requested is True
+            step2_tool = next(m for m in chat_bodies[1]["messages"] if m.get("role") == "tool")
+            assert "next_action" in json.loads(step2_tool["content"])
+            assert "not interested" in ev_res.assistant_reply.lower()
+            assert tts_bodies[-1]["model"] == "qwen3-omni-speech"
+            assert tts_bodies[-1]["voice"] == "chelsie"
+        finally:
+            await engine.aclose()
+
+    asyncio.run(_run())
+
+
+def test_qwen3_omni_empty_post_tool_fallback_on_per_zone_engine() -> None:
+    from home_voice_agent.loom_engine import LoomConversationEngine, LoomSessionContext
+    from home_voice_agent.loom_lock import load_loom_lock
+    from home_voice_agent.settings import DEFAULT_LOCK_PATH
+
+    def _sse(events: list[dict[str, Any]]) -> bytes:
+        return (
+            b"".join(f"data: {json.dumps(ev)}\n\n".encode() for ev in events) + b"data: [DONE]\n\n"
+        )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/chat/completions":
+            body = json.loads(request.content.decode("utf-8"))
+            has_tool = any(m.get("role") == "tool" for m in body["messages"])
+            if not has_tool:
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/event-stream"},
+                    content=_sse(
+                        [
+                            {
+                                "choices": [
+                                    {
+                                        "delta": {
+                                            "tool_calls": [
+                                                {
+                                                    "index": 0,
+                                                    "id": "call_1",
+                                                    "function": {
+                                                        "name": "notify_occupants",
+                                                        "arguments": json.dumps(
+                                                            {"purpose": "package delivery"}
+                                                        ),
+                                                    },
+                                                }
+                                            ]
+                                        }
+                                    }
+                                ]
+                            }
+                        ]
+                    ),
+                )
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=_sse([{"choices": [{"delta": {"content": ""}}]}]),
+            )
+        if request.url.path == "/v1/audio/speech":
+            return httpx.Response(200, content=b"\x01\x00" * 160)
+        return httpx.Response(404)
+
+    async def _run() -> None:
+        engine = LoomConversationEngine(
+            settings=Settings(passive_mode=True, loom_audio_input_enabled=False),
+            lock=load_loom_lock(DEFAULT_LOCK_PATH),
+            http_transport=httpx.MockTransport(handler),
+        )
+        try:
+            ctx = LoomSessionContext(session_id="s-omni-empty", llm_model="qwen3-omni-thinker")
+            res = await engine.run_visitor_turn(
+                ctx=ctx,
+                pcm16_16k=b"\x00\x00" * 1600,
+                generation_id=1,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+                override_visitor_text="Tengo un paquete.",
+            )
+            assert res.notification is not None
+            assert "avisé" in res.assistant_reply.lower()
+        finally:
+            await engine.aclose()
+
+    asyncio.run(_run())
+
+
+class _FakeZoneBridge:
+    def __init__(self, talk_stream: str) -> None:
+        self._talk_stream = talk_stream
+
+    @property
+    def talk_drain_connecting(self) -> bool:
+        return False
+
+    @property
+    def talk_drain_failed(self) -> bool:
+        return False
+
+    def describe_streams(self) -> dict[str, str]:
+        return {"talk_stream": self._talk_stream}
+
+    async def iter_mic_pcm16_16k(self) -> AsyncIterator[bytes]:
+        if False:
+            yield b""
+
+    async def ensure_talk_drain(
+        self,
+        _session_id: str,
+        *,
+        epoch: int,
+        on_talk_ready: Any,
+        speaker_queue: Any,
+        request_inbound_audio: bool = True,
+    ) -> bool:
+        del epoch, speaker_queue, request_inbound_audio
+        on_talk_ready()
+        return True
+
+    async def stop_talk_drain(self) -> None:
+        return None
+
+    async def fetch_snapshot_jpeg(self) -> bytes | None:
+        return None
+
+    async def aclose(self) -> None:
+        return None
+
+
+class _FakeZoneAec:
+    stream_delay_ms = 0
+
+    async def start(self) -> None:
+        return None
+
+    async def stop(self) -> None:
+        return None
+
+    async def reset(self, *, stream_delay_ms: int | None = None) -> None:
+        if stream_delay_ms is not None:
+            self.stream_delay_ms = stream_delay_ms
+
+    async def process_capture(self, pcm16_16k: bytes, *, sample_rate: int = 16000) -> Any:
+        del sample_rate
+        return AecCaptureFrame(
+            pcm16_16k=pcm16_16k,
+            engine="native_webrtc_apm",
+            reference_ready=True,
+            capture_peak=0,
+            capture_rms=0,
+            output_peak=0,
+            output_rms=0,
+            residual_echo_ratio=0.0,
+            erle_db=0.0,
+            residual_echo_likelihood=0.0,
+            voice_detected=False,
+            suppressed=False,
+            delay_ms=0,
+            divergent_filter_fraction=0.0,
+        )
+
+
+async def _empty_async_gen() -> AsyncIterator[bytes]:
+    if False:
+        yield b""
