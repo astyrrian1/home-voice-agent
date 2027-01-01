@@ -1433,3 +1433,69 @@ def test_nonblocking_stt_fallback_post_tool_reply_uses_fallback_purpose() -> Non
         await engine.aclose()
 
     asyncio.run(_run())
+
+
+def test_tool_call_boundary_flushes_pending_clause_before_stream_ends() -> None:
+    tts_inputs: list[str] = []
+    tts_started = asyncio.Event()
+    pcm = _tone_pcm16_16k(600, amplitude=6000)
+
+    class _DelayedToolSseStream(httpx.AsyncByteStream):
+        async def __aiter__(self) -> Any:
+            yield (
+                b'data: {"choices":[{"delta":{"content":"Thank you kindly."}}]}\n\n'
+            )
+            yield (
+                b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1",'
+                b'"function":{"name":"notify_occupants","arguments":"{\\"purpose\\":\\"delivery\\"}"}}]}}]}\n\n'
+            )
+            # Only close stream after TTS has already started from the tool-call flush!
+            await asyncio.wait_for(tts_started.wait(), timeout=2.0)
+            yield b"data: [DONE]\n\n"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/audio/transcriptions":
+            return httpx.Response(200, json={"text": "Got a package."})
+        if request.url.path == "/v1/chat/completions":
+            body = json.loads(request.content.decode("utf-8"))
+            if any(m.get("role") == "tool" for m in body["messages"]):
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/event-stream"},
+                    content=_sse_bytes([{"choices": [{"delta": {}}]}]),
+                )
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                stream=_DelayedToolSseStream(),
+            )
+        if request.url.path == "/v1/audio/speech":
+            req_body = json.loads(request.content.decode("utf-8"))
+            tts_inputs.append(str(req_body.get("input") or ""))
+            tts_started.set()
+            return httpx.Response(200, content=b"\x10\x00" * 400)
+        raise AssertionError(f"Unexpected URL: {request.url}")
+
+    async def _run() -> None:
+        cfg = Settings(loom_lock_path=LOCK_PATH, loom_audio_input_enabled=True)
+        engine = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(handler),
+        )
+        ctx = LoomSessionContext(session_id="sess-tc-flush")
+        res = await asyncio.wait_for(
+            engine.run_visitor_turn(
+                ctx=ctx,
+                pcm16_16k=pcm,
+                generation_id=1,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _chunk, _gen: None,
+            ),
+            timeout=4.0,
+        )
+        assert tts_inputs == ["Thank you kindly."]
+        assert res.notification is not None
+        await engine.aclose()
+
+    asyncio.run(_run())

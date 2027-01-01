@@ -30,6 +30,7 @@ from .loom_text import (
     extract_inline_tool_calls,
     extract_ready_clause,
     has_inline_stay_silent_call,
+    has_inline_tool_marker,
     has_stay_silent_tool_call,
     normalize_and_pad_stt_pcm16_16k,
     parse_structured_tool_outcomes,
@@ -1709,7 +1710,24 @@ class LoomConversationEngine:
                                 emitted_any_clause = True
                                 tts_queue.put_nowait(sanitized_clause)
 
-                        for tc in delta.get("tool_calls") or []:
+                        tool_deltas = delta.get("tool_calls") or []
+                        if (
+                            tool_deltas
+                            and clause_buf.strip()
+                            and not has_inline_tool_marker(clause_buf)
+                        ):
+                            pending_clause, found_cue = extract_inline_tone_cue(
+                                clause_buf, strip_unclosed=True
+                            )
+                            if found_cue and not active_tone["cue"]:
+                                active_tone["cue"] = found_cue
+                            pending_clause = self._sanitize_model_reply(pending_clause).strip()
+                            if pending_clause:
+                                emitted_any_clause = True
+                                tts_queue.put_nowait(pending_clause)
+                                clause_buf = ""
+
+                        for tc in tool_deltas:
                             if not isinstance(tc, dict):
                                 continue
                             idx = int(tc.get("index", 0))
@@ -1735,6 +1753,13 @@ class LoomConversationEngine:
                         raise
                     LOGGER.debug("Ignoring secondary TTS error during LLM unwind: %s", exc)
             else:
+                if on_inline_tool is not None and tool_accum:
+                    stream_notif, stream_end = parse_structured_tool_outcomes(
+                        tool_accum,
+                        fallback_purpose=fallback_purpose,
+                    )
+                    if stream_notif is not None or stream_end:
+                        on_inline_tool(stream_notif, stream_end)
                 tts_queue.put_nowait(None)
                 tts_ok = await tts_task
                 if not tts_ok and is_cancelled():

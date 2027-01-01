@@ -60,16 +60,16 @@ _VERBAL_NOTIFY_CLAIM_RE = re.compile(
     r"(?:going\s+to\s+)?"
     r"(?:"
     r"(?:notifying|notified|notify|alerting|alerted|alert|letting|let)\s+"
-    r"(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?)"
-    r"|(?:letting|let)\s+(?:them|everyone(?:\s+inside)?)\s+know"
-    r"|(?:notifying|notified|notify|alerting|alerted|alert)\s+(?:them|everyone(?:\s+inside)?)"
+    r"(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?|folks(?:\s+inside)?|people(?:\s+inside)?|family(?:\s+inside)?)"
+    r"|(?:letting|let)\s+(?:them|everyone(?:\s+inside)?|someone(?:\s+inside)?)\s+know"
+    r"|(?:notifying|notified|notify|alerting|alerted|alert)\s+(?:them|everyone(?:\s+inside)?|someone(?:\s+inside)?)"
     r")"
     r"|\blet\s+me\s+(?:notify|alert)\s+"
-    r"(?:them|everyone(?:\s+inside)?|(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?))"
+    r"(?:them|everyone(?:\s+inside)?|someone(?:\s+inside)?|(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?|folks(?:\s+inside)?|people(?:\s+inside)?|family(?:\s+inside)?))"
     r"|\blet\s+me\s+let\s+"
-    r"(?:them|everyone(?:\s+inside)?|(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?))\s+know"
+    r"(?:them|everyone(?:\s+inside)?|someone(?:\s+inside)?|(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?|folks(?:\s+inside)?|people(?:\s+inside)?|family(?:\s+inside)?))\s+know"
     r"|(?:^|[.,!?;—]\s+)(?:alerting|notifying)\s+"
-    r"(?:them|everyone(?:\s+inside)?|(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?))\s+"
+    r"(?:them|everyone(?:\s+inside)?|someone(?:\s+inside)?|(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?|folks(?:\s+inside)?|people(?:\s+inside)?|family(?:\s+inside)?))\s+"
     r"(?:now|right\s+away|immediately)"
     r")\b",
     re.IGNORECASE,
@@ -834,8 +834,14 @@ def extract_inline_tool_calls(
     end_requested = end_requested or py_end
     if notification is not None or end_requested:
         stripped = stripped.replace("```", " ")
+    stripped = _BARE_TOOL_NAME_RE.sub(" ", stripped)
     stripped = " ".join(_strip_control_tokens(stripped).split()).strip()
     return stripped, notification, end_requested
+
+
+def has_inline_tool_marker(text: str) -> bool:
+    """Return True if text contains braces or any inline tool-call marker."""
+    return "{" in text or "}" in text or any(m in text for m in _INLINE_TOOL_MARKERS)
 
 
 def detect_verbal_notification_claim(reply_text: str) -> bool:
