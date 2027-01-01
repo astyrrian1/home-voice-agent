@@ -1408,10 +1408,9 @@ class LoomConversationEngine:
                     turn_completed = True
                 except httpx.HTTPStatusError as exc:
                     status_code = exc.response.status_code if exc.response is not None else 0
-                    is_chat_request = (
-                        exc.request is not None
-                        and exc.request.url.path.rstrip("/").endswith("/chat/completions")
-                    )
+                    is_chat_request = exc.request is not None and exc.request.url.path.rstrip(
+                        "/"
+                    ).endswith("/chat/completions")
                     if (
                         not attach_audio_input
                         or not is_chat_request
@@ -1646,7 +1645,9 @@ class LoomConversationEngine:
                             usage_obj = event.get("usage")
                             if isinstance(usage_obj, dict):
                                 ptd = usage_obj.get("prompt_tokens_details")
-                                if isinstance(ptd, dict) and isinstance(ptd.get("cached_tokens"), int):
+                                if isinstance(ptd, dict) and isinstance(
+                                    ptd.get("cached_tokens"), int
+                                ):
                                     kv_attached_tokens = int(ptd["cached_tokens"])
                             timings_obj = event.get("timings")
                             if isinstance(timings_obj, dict) and isinstance(
@@ -1670,7 +1671,9 @@ class LoomConversationEngine:
                             if ("{" in clause_buf and "}" in clause_buf) or (
                                 "(" in clause_buf
                                 and ")" in clause_buf
-                                and ("notify_occupants" in clause_buf or "end_session" in clause_buf)
+                                and (
+                                    "notify_occupants" in clause_buf or "end_session" in clause_buf
+                                )
                             ):
                                 stripped_tool_buf, early_notif, early_end = (
                                     extract_completed_inline_tool_prefix(
@@ -1678,7 +1681,9 @@ class LoomConversationEngine:
                                         fallback_purpose=fallback_purpose,
                                     )
                                 )
-                                if (early_notif is not None or early_end) and on_inline_tool is not None:
+                                if (
+                                    early_notif is not None or early_end
+                                ) and on_inline_tool is not None:
                                     on_inline_tool(early_notif, early_end)
                                 if stripped_tool_buf != clause_buf:
                                     clause_buf = stripped_tool_buf
@@ -1732,7 +1737,9 @@ class LoomConversationEngine:
                                 continue
                             idx = int(tc.get("index", 0))
                             fn = tc.get("function") or {}
-                            slot = tool_accum.setdefault(idx, {"id": "", "name": "", "arguments": ""})
+                            slot = tool_accum.setdefault(
+                                idx, {"id": "", "name": "", "arguments": ""}
+                            )
                             if tc.get("id"):
                                 slot["id"] = str(tc["id"])
                             if fn.get("name"):
@@ -1801,6 +1808,7 @@ class LoomConversationEngine:
             if fallback_purpose_getter is not None:
                 return fallback_purpose_getter()
             return visitor_transcript
+
         llm_t0 = time.perf_counter()
         pre_turn_checkpoint = ctx.loom_checkpoint
         rb_messages = pre_messages if pre_messages is not None else list(ctx.messages)
@@ -1850,9 +1858,7 @@ class LoomConversationEngine:
 
         early_inline_state: dict[str, Any] = {"notif": None, "end": False}
 
-        def _on_inline_tool(
-            early_notif: OccupantNotification | None, early_end: bool
-        ) -> None:
+        def _on_inline_tool(early_notif: OccupantNotification | None, early_end: bool) -> None:
             if early_notif is not None and early_inline_state["notif"] is None:
                 early_inline_state["notif"] = early_notif
                 _maybe_fire_notification(early_notif)
@@ -1993,7 +1999,11 @@ class LoomConversationEngine:
         )
         step1_preamble = reply_text if needs_native_preamble_step2 else ""
         step2_only_reply = ""
-        if structured_calls and (not reply_text or needs_native_preamble_step2) and not is_cancelled():
+        if (
+            structured_calls
+            and (not reply_text or needs_native_preamble_step2)
+            and not is_cancelled()
+        ):
             pre_step2_messages = list(ctx.messages)
             pre_step2_ckpt = ctx.loom_checkpoint
             if preserve_inline_kv and raw_reply_text.strip():
@@ -2203,11 +2213,7 @@ class LoomConversationEngine:
             _maybe_fire_notification(notification)
 
         # Optional engine-specific post-tool empty-reply fallback (no-op for base Gemma-4 engine).
-        if (
-            not reply_text
-            and not is_cancelled()
-            and (notification is not None or end_requested)
-        ):
+        if not reply_text and not is_cancelled() and (notification is not None or end_requested):
             fallback_reply = self._fallback_post_tool_reply(
                 ctx=ctx,
                 visitor_transcript=_fallback_purpose(),
@@ -2320,7 +2326,9 @@ class LoomConversationEngine:
                 ctx.messages.append({"role": "assistant", "content": raw_reply_text})
             elif tb_state["entered"] and step1_preamble:
                 # step1_preamble is already stored on the Step-1 assistant tool_calls message.
-                ctx.messages.append({"role": "assistant", "content": step2_only_reply or reply_text})
+                ctx.messages.append(
+                    {"role": "assistant", "content": step2_only_reply or reply_text}
+                )
             else:
                 ctx.messages.append({"role": "assistant", "content": reply_text})
         else:

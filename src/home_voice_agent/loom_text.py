@@ -310,7 +310,10 @@ def trim_audio_for_llm_pcm16_16k(
     if bucket_samples > 0:
         active_len = last_active - first_active
         trimmed_len = trim_end - trim_start
-        if trimmed_len > bucket_samples and active_len <= ((trimmed_len - 1) // bucket_samples) * bucket_samples:
+        if (
+            trimmed_len > bucket_samples
+            and active_len <= ((trimmed_len - 1) // bucket_samples) * bucket_samples
+        ):
             target_len = ((trimmed_len - 1) // bucket_samples) * bucket_samples
             if target_len >= min_samples:
                 excess = trimmed_len - target_len
@@ -1015,12 +1018,8 @@ def resolve_tts_tone_routing(
     if not cue:
         return base_voice, base_atempo
 
-    norm_voices = {
-        str(k).strip().lower(): v for k, v in tone_voices.items() if str(k).strip()
-    }
-    norm_atempo = {
-        str(k).strip().lower(): v for k, v in tone_atempo.items() if str(k).strip()
-    }
+    norm_voices = {str(k).strip().lower(): v for k, v in tone_voices.items() if str(k).strip()}
+    norm_atempo = {str(k).strip().lower(): v for k, v in tone_atempo.items() if str(k).strip()}
 
     voice = base_voice
     if norm_voices:

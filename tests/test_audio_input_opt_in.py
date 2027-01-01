@@ -121,8 +121,6 @@ def test_audio_input_on_omits_part_for_one_byte_pcm16() -> None:
     asyncio.run(_run())
 
 
-
-
 def test_audio_input_off_never_calls_wav_encoder() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/audio/transcriptions":
@@ -159,8 +157,6 @@ def test_audio_input_off_never_calls_wav_encoder() -> None:
         await engine.aclose()
 
     asyncio.run(_run())
-
-
 
 
 def test_audio_input_off_emits_plain_string_user_message() -> None:
@@ -208,8 +204,6 @@ def test_audio_input_off_emits_plain_string_user_message() -> None:
         await engine.aclose()
 
     asyncio.run(_run())
-
-
 
 
 def test_audio_input_on_emits_valid_multimodal_wav_part_and_text() -> None:
@@ -267,8 +261,6 @@ def test_audio_input_on_emits_valid_multimodal_wav_part_and_text() -> None:
         await engine.aclose()
 
     asyncio.run(_run())
-
-
 
 
 def test_audio_input_on_preserves_prior_user_text_on_alternation_merge() -> None:
@@ -330,8 +322,6 @@ def test_audio_input_on_preserves_prior_user_text_on_alternation_merge() -> None
     asyncio.run(_run())
 
 
-
-
 def test_audio_input_on_stays_plain_text_for_override_or_empty_pcm() -> None:
     seen_bodies: list[dict[str, Any]] = []
 
@@ -379,8 +369,6 @@ def test_audio_input_on_stays_plain_text_for_override_or_empty_pcm() -> None:
         await engine.aclose()
 
     asyncio.run(_run())
-
-
 
 
 @pytest.mark.parametrize("status_code", [400, 422])
@@ -491,8 +479,6 @@ def test_audio_input_http_400_422_falls_back_to_plain_text_and_completes_turn(
     asyncio.run(_run())
 
 
-
-
 def test_audio_input_http_500_is_not_swallowed_and_restores_prior_messages() -> None:
     chat_attempts = 0
 
@@ -535,8 +521,6 @@ def test_audio_input_http_500_is_not_swallowed_and_restores_prior_messages() -> 
     asyncio.run(_run())
 
 
-
-
 def test_audio_input_http_500_restores_pending_and_interrupted_notes() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/audio/transcriptions":
@@ -575,8 +559,6 @@ def test_audio_input_http_500_restores_pending_and_interrupted_notes() -> None:
         await engine.aclose()
 
     asyncio.run(_run())
-
-
 
 
 @pytest.mark.parametrize("status_code", [400, 422])
@@ -622,8 +604,6 @@ def test_audio_input_tts_400_422_before_chunk_1_does_not_retry_llm(status_code: 
         await engine.aclose()
 
     asyncio.run(_run())
-
-
 
 
 def test_audio_input_fallback_appends_user_msg_when_prior_role_is_system() -> None:
@@ -678,8 +658,6 @@ def test_audio_input_fallback_appends_user_msg_when_prior_role_is_system() -> No
     asyncio.run(_run())
 
 
-
-
 @pytest.mark.parametrize("guard", ["spoken_clauses", "tool_boundary", "notified_occupants"])
 def test_audio_input_fallback_refuses_retry_after_side_effects(guard: str) -> None:
     chat_attempts = 0
@@ -727,8 +705,6 @@ def test_audio_input_fallback_refuses_retry_after_side_effects(guard: str) -> No
         await engine.aclose()
 
     asyncio.run(_run())
-
-
 
 
 def _tone_pcm16_16k(duration_ms: int, *, amplitude: int = 0, freq_hz: float = 440.0) -> bytes:
@@ -914,8 +890,6 @@ def test_loom_engine_respects_loom_audio_trim_silence(trim_enabled: bool) -> Non
     asyncio.run(_run())
 
 
-
-
 def test_loom_engine_audio_input_off_never_calls_trimmer() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/audio/transcriptions":
@@ -993,7 +967,10 @@ def test_nonblocking_stt_dispatches_llm_before_granite_completes() -> None:
             llm_started.set()
             return httpx.Response(
                 200,
-                headers={"content-type": "text/event-stream", "x-loom-checkpoint": "ckpt-audio-wav"},
+                headers={
+                    "content-type": "text/event-stream",
+                    "x-loom-checkpoint": "ckpt-audio-wav",
+                },
                 content=_sse_bytes([{"choices": [{"delta": {"content": "Got it, thanks!"}}]}]),
             )
         if request.url.path == "/v1/audio/speech":
@@ -1442,9 +1419,7 @@ def test_tool_call_boundary_flushes_pending_clause_before_stream_ends() -> None:
 
     class _DelayedToolSseStream(httpx.AsyncByteStream):
         async def __aiter__(self) -> Any:
-            yield (
-                b'data: {"choices":[{"delta":{"content":"Thank you kindly."}}]}\n\n'
-            )
+            yield (b'data: {"choices":[{"delta":{"content":"Thank you kindly."}}]}\n\n')
             yield (
                 b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1",'
                 b'"function":{"name":"notify_occupants","arguments":"{\\"purpose\\":\\"delivery\\"}"}}]}}]}\n\n'

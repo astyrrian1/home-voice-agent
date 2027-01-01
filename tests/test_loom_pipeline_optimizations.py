@@ -140,7 +140,9 @@ def test_extract_ready_clause_splits_first_sentence_early_and_blocks_tool_leaks(
         "I'm the house manager.",
         "Welcome!",
     )
-    assert extract_ready_clause("Got it. I'll let them know right away. Next.", is_first_clause=True) == (
+    assert extract_ready_clause(
+        "Got it. I'll let them know right away. Next.", is_first_clause=True
+    ) == (
         "Got it.",
         "I'll let them know right away. Next.",
     )
@@ -218,9 +220,7 @@ def test_midstream_completed_inline_json_tool_streams_reply_immediately_and_reco
             "Please wait a moment.",
         ]
         for part in parts:
-            yield (
-                f"data: {json.dumps({'choices': [{'delta': {'content': part}}]})}\n\n"
-            ).encode()
+            yield (f"data: {json.dumps({'choices': [{'delta': {'content': part}}]})}\n\n").encode()
             await asyncio.sleep(0.01)
         stream_done = True
         yield b"data: [DONE]\n\n"
@@ -909,9 +909,7 @@ def test_tier2_review_regression_guards() -> None:
     )
 
     # 1. Balanced Pythonic stripper on nested parens and escaped quotes
-    nested_call = (
-        'Got it, thank you. notify_occupants(purpose="Pipe burst (garage)")'
-    )
+    nested_call = 'Got it, thank you. notify_occupants(purpose="Pipe burst (garage)")'
     for fn in (extract_inline_tool_calls, extract_completed_inline_tool_prefix):
         stripped, notif, end_req = fn(nested_call)
         assert stripped.strip() == "Got it, thank you."
@@ -919,9 +917,7 @@ def test_tier2_review_regression_guards() -> None:
         assert notif.purpose == "Pipe burst (garage)"
         assert end_req is False
 
-    quoted_call = (
-        'notify_occupants(purpose="Said \\"hello\\" (side gate)") One moment.'
-    )
+    quoted_call = 'notify_occupants(purpose="Said \\"hello\\" (side gate)") One moment.'
     q_stripped, q_notif, q_end = extract_inline_tool_calls(quoted_call)
     assert q_stripped == "One moment."
     assert q_notif is not None
@@ -969,9 +965,7 @@ def test_tier2_review_regression_guards() -> None:
                 b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"notify_occupants","arguments":"{\\"purpose\\":\\"Parcel delivery\\"}"}}]}}]}\n\n'
                 b"data: [DONE]\n\n"
             )
-            return httpx.Response(
-                200, headers={"content-type": "text/event-stream"}, content=sse1
-            )
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse1)
         raise AssertionError(f"Unexpected URL: {req.url}")
 
     async def _run_native_preamble() -> None:
@@ -1035,9 +1029,7 @@ def test_tier2_review_regression_guards() -> None:
                 b'data: {"choices":[{"delta":{"content":"Sure, happy to help."}}]}\n\n'
                 b"data: [DONE]\n\n"
             )
-            return httpx.Response(
-                200, headers={"content-type": "text/event-stream"}, content=sse3
-            )
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse3)
         raise AssertionError(f"Unexpected URL: {req.url}")
 
     async def _run_barge_step2() -> None:

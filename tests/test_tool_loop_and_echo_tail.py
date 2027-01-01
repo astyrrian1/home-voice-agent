@@ -485,8 +485,6 @@ def test_bare_tool_names_stripped_and_folks_inside_claim_detected() -> None:
         )
         is True
     )
-    assert (
-        detect_verbal_notification_claim("I'm letting someone inside know you're here.") is True
-    )
+    assert detect_verbal_notification_claim("I'm letting someone inside know you're here.") is True
     assert detect_verbal_notification_claim("I'll let someone know right away.") is True
     assert detect_verbal_notification_claim("I'll let someone inside.") is False

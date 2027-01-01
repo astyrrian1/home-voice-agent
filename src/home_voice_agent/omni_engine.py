@@ -128,10 +128,10 @@ def adapt_omni_system_prompt(base_prompt: str) -> str:
     )
     omni_guardrails = (
         "\n\nQWEN3-OMNI GUARDRAILS:\n"
-        "- NEVER call `notify_occupants` or `end_session` on a greeting-only turn, a name-only turn (e.g., \"My name is Alex\"), unclear fragments, or ambient non-speech (dog bark, traffic, wind, background noise). Ask warmly how you can help instead.\n"
+        '- NEVER call `notify_occupants` or `end_session` on a greeting-only turn, a name-only turn (e.g., "My name is Alex"), unclear fragments, or ambient non-speech (dog bark, traffic, wind, background noise). Ask warmly how you can help instead.\n'
         "- NEVER call `end_session` when a delivery requires a signature, hand-off, or waiting (call ONLY `notify_occupants` and keep the conversation open).\n"
         "- If the visitor asks the time or weather, answer concisely using `<trusted_environment_context>` in plain spoken words and steer back to asking their name and how you can help—do NOT call any tools and never return an empty reply.\n"
-        "- Speak directly to the visitor with NO role prefixes (never start with \"Assistant:\" or \"user\")."
+        '- Speak directly to the visitor with NO role prefixes (never start with "Assistant:" or "user").'
     )
     return f"{adapted.rstrip()}{omni_guardrails}"
 
