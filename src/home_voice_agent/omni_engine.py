@@ -31,6 +31,7 @@ from .settings import Settings
 LOGGER = logging.getLogger(__name__)
 
 _OMNI_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>\s*", re.DOTALL | re.IGNORECASE)
+_OMNI_UNCLOSED_THINK_RE = re.compile(r"<think\b.*$", re.DOTALL | re.IGNORECASE)
 _OMNI_ROLE_PREFIX_RE = re.compile(
     r"^(?:<\|im_start\|>\s*(?:assistant|user)\s*\n?|(?:assistant|user)\s*:\s*)+",
     re.IGNORECASE,
@@ -64,7 +65,8 @@ def strip_omni_role_prefix(text: str) -> str:
     """Strip leaked Qwen3-Omni `<think>` tags or role prefixes (`Assistant:`, `User:`)."""
     if not text:
         return ""
-    cleaned = _OMNI_THINK_BLOCK_RE.sub("", text).lstrip()
+    cleaned = _OMNI_THINK_BLOCK_RE.sub("", text)
+    cleaned = _OMNI_UNCLOSED_THINK_RE.sub("", cleaned).lstrip()
     return _OMNI_ROLE_PREFIX_RE.sub("", cleaned).strip()
 
 

@@ -1380,6 +1380,7 @@ class LoomConversationEngine:
 
             spoken_clauses: list[str] = []
             tool_boundary_state: dict[str, Any] = {"entered": False, "ckpt": prior_checkpoint}
+            turn_completed = False
             try:
                 try:
                     turn_result = await self._stream_llm_and_tts(
@@ -1403,6 +1404,7 @@ class LoomConversationEngine:
                             _resolve_fallback_purpose if non_blocking_stt else None
                         ),
                     )
+                    turn_completed = True
                 except httpx.HTTPStatusError as exc:
                     status_code = exc.response.status_code if exc.response is not None else 0
                     is_chat_request = (
@@ -1471,7 +1473,12 @@ class LoomConversationEngine:
                 if non_blocking_stt and stt_audit_task is not None:
                     transcript, stt_sec = await _await_stt_audit(stt_audit_task)
                     stt_audit_task = None
-                    if transcript and on_visitor_transcript is not None:
+                    if (
+                        transcript
+                        and on_visitor_transcript is not None
+                        and not is_cancelled()
+                        and not turn_result.barge_in_rolled_back
+                    ):
                         on_visitor_transcript(transcript)
                     if turn_result.barge_in_rolled_back:
                         if transcript and not bool(tool_boundary_state["entered"]):
@@ -1497,18 +1504,21 @@ class LoomConversationEngine:
                     )
                 return turn_result
             except asyncio.CancelledError:
-                entered = bool(tool_boundary_state["entered"])
-                _rollback_barge_in(
-                    ctx,
-                    pre_messages=prior_messages,
-                    pre_ckpt=(str(tool_boundary_state["ckpt"]) if entered else prior_checkpoint),
-                    pre_pending_note=prior_pending_note,
-                    pre_interrupted_note=prior_interrupted_note,
-                    pre_interrupted_user_text=prior_interrupted_user,
-                    visitor_transcript=transcript,
-                    spoken_clauses=spoken_clauses,
-                    preserve_tool_boundary=entered,
-                )
+                if not turn_completed:
+                    entered = bool(tool_boundary_state["entered"])
+                    _rollback_barge_in(
+                        ctx,
+                        pre_messages=prior_messages,
+                        pre_ckpt=(
+                            str(tool_boundary_state["ckpt"]) if entered else prior_checkpoint
+                        ),
+                        pre_pending_note=prior_pending_note,
+                        pre_interrupted_note=prior_interrupted_note,
+                        pre_interrupted_user_text=prior_interrupted_user,
+                        visitor_transcript=transcript,
+                        spoken_clauses=spoken_clauses,
+                        preserve_tool_boundary=entered,
+                    )
                 raise
             except Exception:
                 ctx.messages[:] = prior_messages
@@ -2175,7 +2185,7 @@ class LoomConversationEngine:
         ):
             fallback_reply = self._fallback_post_tool_reply(
                 ctx=ctx,
-                visitor_transcript=visitor_transcript,
+                visitor_transcript=_fallback_purpose(),
                 notification=notification,
                 end_requested=end_requested,
             )

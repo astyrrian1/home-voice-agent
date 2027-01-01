@@ -36,6 +36,7 @@ HARU_PCM_SAMPLE_RATE = 24000
 HARU_FRAME_SAMPLES_24K = int(HARU_PCM_SAMPLE_RATE / HARU_FRAME_HZ)  # 3200 samples = 133.33 ms
 
 _SIDECAR_THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+_SIDECAR_UNCLOSED_THINK_RE = re.compile(r"<think\b", re.IGNORECASE)
 _SIDECAR_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 
 
@@ -124,6 +125,8 @@ def parse_sidecar_classification(
         return SidecarClassification(notify=False, end_session=False, raw_text=original)
 
     cleaned = _SIDECAR_THINK_RE.sub("", original).strip()
+    if _SIDECAR_UNCLOSED_THINK_RE.search(cleaned):
+        return SidecarClassification(notify=False, end_session=False, raw_text=original)
     fence_match = _SIDECAR_FENCE_RE.search(cleaned)
     candidate = fence_match.group(1).strip() if fence_match else cleaned
 
@@ -208,7 +211,7 @@ async def classify_sidecar_utterance(
         msg_obj = ((data.get("choices") or [{}])[0]).get("message") or {}
         raw_content = str(msg_obj.get("content") or "")
         return parse_sidecar_classification(raw_content, fallback_purpose=clean_transcript[:160])
-    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
         LOGGER.warning("Haru sidecar classifier request failed (%s); failing safe", exc)
         return SidecarClassification(notify=False, end_session=False, raw_text="")
 

@@ -652,3 +652,32 @@ def test_realtime_stream_exchange_handles_barge_in_and_cancellation() -> None:
     assert fake_ws.sent[1] == {"type": "session.barge_in"}
     assert fake_ws.sent[2]["type"] == "input_audio_buffer.append"
     assert fake_ws.sent[3] == {"type": "session.barge_in"}
+
+
+def test_omni_strip_unclosed_think_block() -> None:
+    assert strip_omni_role_prefix("Hello <think>internal reasoning") == "Hello"
+    assert strip_omni_role_prefix("<think>never closed") == ""
+    assert strip_omni_role_prefix("Assistant: <think>ok</think>Got it.") == "Got it."
+    assert strip_omni_role_prefix("Assistant: Hi <think attr='1'>secret") == "Hi"
+
+
+def test_sidecar_unclosed_think_and_non_dict_choice_fail_safe() -> None:
+    parsed = parse_sidecar_classification('<think>{"notify": true, "end_session": true}')
+    assert parsed.notify is False
+    assert parsed.end_session is False
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"choices": ["not-a-dict"]})
+
+    async def _run() -> SidecarClassification:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await classify_sidecar_utterance(
+                client=client,
+                base_url="http://127.0.0.1:13321",
+                model="test-model",
+                transcript="Hello there",
+            )
+
+    res = asyncio.run(_run())
+    assert res.notify is False
+    assert res.end_session is False

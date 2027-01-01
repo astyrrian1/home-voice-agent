@@ -1283,3 +1283,153 @@ def test_nonblocking_stt_tool_call_uses_fallback_purpose_and_handles_stt_error()
         await engine.aclose()
 
     asyncio.run(_run())
+
+
+def test_nonblocking_stt_cancel_after_stream_completed_preserves_turn() -> None:
+    stt_started = asyncio.Event()
+    release_stt = asyncio.Event()
+    transcript_callbacks: list[str] = []
+    pcm = _tone_pcm16_16k(600, amplitude=6000)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/chat/completions":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=_sse_bytes([{"choices": [{"delta": {"content": "Got it, thank you."}}]}]),
+            )
+        if request.url.path == "/v1/audio/speech":
+            return httpx.Response(200, content=b"\x10\x00" * 400)
+        raise AssertionError(f"Unexpected URL: {request.url}")
+
+    async def _run() -> None:
+        cfg = Settings(loom_lock_path=LOCK_PATH, loom_audio_input_enabled=True)
+        engine = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(handler),
+        )
+
+        async def slow_stt(_pcm: bytes) -> tuple[str, float]:
+            stt_started.set()
+            await release_stt.wait()
+            return ("Hello there", 0.25)
+
+        ctx = LoomSessionContext(session_id="sess-post-turn-cancel")
+        cancelled = False
+        with patch.object(engine, "transcribe_pcm16_16k", side_effect=slow_stt):
+            task = asyncio.create_task(
+                engine.run_visitor_turn(
+                    ctx=ctx,
+                    pcm16_16k=pcm,
+                    generation_id=1,
+                    is_cancelled=lambda: cancelled,
+                    on_tts_pcm24k=lambda _chunk, _gen: None,
+                    on_visitor_transcript=transcript_callbacks.append,
+                )
+            )
+            await asyncio.wait_for(stt_started.wait(), timeout=2.0)
+            # Let LLM + TTS complete and enter post-turn _await_stt_audit wait.
+            for _ in range(40):
+                if any(m.get("role") == "assistant" for m in ctx.messages):
+                    break
+                await asyncio.sleep(0.01)
+            assert any(m.get("role") == "assistant" for m in ctx.messages)
+            cancelled = True
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+        assert any(
+            m.get("role") == "assistant" and m.get("content") == "Got it, thank you."
+            for m in ctx.messages
+        )
+        assert ctx.interrupted_assistant_note == ""
+        assert transcript_callbacks == []
+        await engine.aclose()
+
+    asyncio.run(_run())
+
+
+def test_nonblocking_stt_fallback_post_tool_reply_uses_fallback_purpose() -> None:
+    captured_transcripts: list[str] = []
+    pcm = _tone_pcm16_16k(600, amplitude=6000)
+
+    class _FallbackCapturingEngine(LoomConversationEngine):
+        def _fallback_post_tool_reply(
+            self,
+            *,
+            ctx: LoomSessionContext,
+            visitor_transcript: str,
+            notification: Any,
+            end_requested: bool,
+        ) -> str:
+            captured_transcripts.append(visitor_transcript)
+            return "Gracias, ya avise."
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/chat/completions":
+            body = json.loads(request.content.decode("utf-8"))
+            has_tool = any(m.get("role") == "tool" for m in body["messages"])
+            if not has_tool:
+                sse = _sse_bytes(
+                    [
+                        {
+                            "choices": [
+                                {
+                                    "delta": {
+                                        "tool_calls": [
+                                            {
+                                                "index": 0,
+                                                "id": "call_1",
+                                                "function": {
+                                                    "name": "notify_occupants",
+                                                    "arguments": json.dumps(
+                                                        {"purpose": "package delivery"}
+                                                    ),
+                                                },
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                )
+            else:
+                sse = _sse_bytes([{"choices": [{"delta": {}}]}])
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=sse,
+            )
+        if request.url.path == "/v1/audio/speech":
+            return httpx.Response(200, content=b"\x10\x00" * 400)
+        raise AssertionError(f"Unexpected URL: {request.url}")
+
+    async def _run() -> None:
+        cfg = Settings(loom_lock_path=LOCK_PATH, loom_audio_input_enabled=True)
+        engine = _FallbackCapturingEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(handler),
+        )
+
+        async def fast_stt(_pcm: bytes) -> tuple[str, float]:
+            return ("Traigo un paquete", 0.01)
+
+        ctx = LoomSessionContext(session_id="sess-fallback-purpose")
+        with patch.object(engine, "transcribe_pcm16_16k", side_effect=fast_stt):
+            result = await engine.run_visitor_turn(
+                ctx=ctx,
+                pcm16_16k=pcm,
+                generation_id=1,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _chunk, _gen: None,
+            )
+
+        assert captured_transcripts == ["Traigo un paquete"]
+        assert result.assistant_reply == "Gracias, ya avise."
+        await engine.aclose()
+
+    asyncio.run(_run())
