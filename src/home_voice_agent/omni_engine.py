@@ -44,6 +44,32 @@ def decode_audio_delta_pcm24k(delta: dict[str, Any]) -> bytes:
         return b""
 
 
+def adapt_omni_system_prompt(base_prompt: str) -> str:
+    """Adapt the shared concierge prompt for Qwen3-Omni's tool-call-first behavior.
+
+    Live Suite-4 A/B on `Qwen3-Omni-30B-A3B-Instruct` showed Gemma-4's
+    spoken-first ordering caused `4/10` Notify recall (`finish: stop` with text
+    only). Switching to tool-call-first ordering raised Notify recall to `10/10`
+    (`End 6/10`, `0` leaks, `NAME_ONLY PASS`).
+    """
+    adapted = base_prompt.replace(
+        "- **Spoken-first ordering:** Output your brief spoken acknowledgment as the **very first tokens** before invoking `notify_occupants` or `end_session` (never emit a tool call first).",
+        "- **Tool-call ordering:** Whenever a visitor states why they are here (delivery, visit, service, or solicitation), **invoke the required tool(s) (`notify_occupants` and/or `end_session`) in the same turn**. Never only promise in text to notify the household without actually calling `notify_occupants`, and never say goodbye without actually calling `end_session`.",
+    )
+    adapted = adapted.replace(
+        "Thank them warmly **in their language**, invite them to leave it by the door, wish them a good day (don't tell them to wait), and call **both** `notify_occupants` and `end_session` in that same turn.",
+        "Call **both** `notify_occupants` and `end_session` **and** thank them warmly **in their language**, invite them to leave it by the door, and wish them a good day (don't tell them to wait).",
+    )
+    adapted = adapted.replace(
+        'speak a brief phrase first (3\u20136 words, e.g. "Got it, thank you."), call `notify_occupants` in the same turn, then add at most one short friendly sentence.',
+        "call `notify_occupants` in this turn and reply with a brief warm acknowledgment (one short sentence).",
+    )
+    return adapted.replace(
+        "For unsolicited solicitors, canvassers, petitions, or fundraisers, decline politely in one sentence first without `notify_occupants`, then call `end_session`.",
+        "For unsolicited solicitors, canvassers, petitions, or fundraisers, call `end_session` (without `notify_occupants`) and decline politely in one sentence.",
+    )
+
+
 class LoomOmniEngine(LoomConversationEngine):
     """VoiceEngine adapter for Qwen3-Omni-30B-A3B (hybrid and native S2S modes)."""
 
@@ -96,15 +122,25 @@ class LoomOmniEngine(LoomConversationEngine):
             "audio": {"format": "pcm16", "sample_rate": 24000},
         }
 
-    def build_omni_followup_extras(self, *, already_notified: bool) -> dict[str, Any]:
-        """Disable tool chaining on turn 2 after notify_occupants so Qwen3-Omni speaks.
+    def build_omni_system_prompt(self, base_prompt: str) -> str:
+        """Return the Qwen3-Omni tool-call-first system prompt."""
+        return adapt_omni_system_prompt(base_prompt)
 
-        Empirical Path 2C finding: with tools still enabled on turn 2 after
-        `notify_occupants`, Qwen3-Omni chained `notify_occupants -> end_session`
-        with empty `content=""` instead of speaking to the visitor.
+    def build_omni_followup_extras(self, *, already_notified: bool) -> dict[str, Any]:
+        """Return Strategy B tool-result guidance after `notify_occupants` on Turn 2.
+
+        Empirical Path 2C finding: `tools=None` broke Qwen3-Omni's chat template
+        and Loom ignored `tool_choice="none"`. Keeping `tools` present with an
+        explicit spoken-reply `next_action` instruction produced clean natural
+        replies with zero raw JSON or role-turn leaks.
         """
         if already_notified:
-            return {"tool_choice": "none"}
+            return {
+                "next_action": (
+                    "Speak one short natural sentence to the visitor now. "
+                    "Do NOT call any further tools."
+                )
+            }
         return {}
 
     async def run_visitor_turn(

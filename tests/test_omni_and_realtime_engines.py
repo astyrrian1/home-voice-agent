@@ -7,7 +7,12 @@ from typing import Any
 
 from home_voice_agent.loom_lock import load_loom_lock
 from home_voice_agent.metrics import AgentMetrics
-from home_voice_agent.omni_engine import LoomOmniEngine, decode_audio_delta_pcm24k
+from home_voice_agent.omni_engine import (
+    LoomOmniEngine,
+    adapt_omni_system_prompt,
+    decode_audio_delta_pcm24k,
+)
+from home_voice_agent.prompts import load_prompt_catalog
 from home_voice_agent.realtime_engine import (
     HARU_FRAME_HZ,
     HARU_FRAME_SAMPLES_24K,
@@ -56,8 +61,17 @@ def test_loom_omni_engine_hybrid_vs_native_modes() -> None:
         "modalities": ["text", "audio"],
         "audio": {"format": "pcm16", "sample_rate": 24000},
     }
-    assert native.build_omni_followup_extras(already_notified=True) == {"tool_choice": "none"}
+    followup = native.build_omni_followup_extras(already_notified=True)
+    assert "next_action" in followup
+    assert "Do NOT call any further tools." in followup["next_action"]
     assert native.build_omni_followup_extras(already_notified=False) == {}
+
+    base_prompt = load_prompt_catalog(settings=native_cfg).system_prompt_template
+    adapted = native.build_omni_system_prompt(base_prompt)
+    assert adapted == adapt_omni_system_prompt(base_prompt)
+    assert "Spoken-first ordering:" not in adapted
+    assert "Tool-call ordering:" in adapted
+    assert "Never only promise in text to notify the household" in adapted
 
 
 def test_realtime_frame_builders_and_parser() -> None:
