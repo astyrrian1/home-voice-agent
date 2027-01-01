@@ -1,0 +1,26 @@
+stack_id: loom-gemma4-audio-omni-speech
+display_name: "Loom Audio-Native (Gemma-4-E4B Audio + Qwen3-Omni-Speech)"
+description: "Gemma-4-E4B-it hears visitor WAV directly via gemma4a alongside camera vision, paired with Qwen3-Omni Stage 4 Wave 7 2f Talker/Code2Wav speech output."
+inference_backend: loom
+maturity: experimental
+estimated_gtt_gb: 8.5
+capabilities:
+  audio_input: true
+  native_audio_output: false
+  full_duplex_ws: false
+  vision: true
+  native_tools: true
+  parallel_stt_audit: true
+  custom_voice_tts: false
+defaults:
+  inference_backend: loom
+  loom_speech_url: "http://127.0.0.1:13320"
+  loom_llm_url: "http://127.0.0.1:13321"
+  loom_tts_url: "http://127.0.0.1:13320"
+  loom_llm_model: "google/gemma-4-E4B-it"
+  loom_tts_model: "qwen3-omni-speech"
+  loom_tts_voice: "aiden"
+  loom_tts_supports_instructions: false
+  loom_audio_input_enabled: true
+  loom_audio_trim_silence: true
+  loom_vision_enabled: true

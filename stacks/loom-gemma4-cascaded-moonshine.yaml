@@ -1,0 +1,27 @@
+stack_id: loom-gemma4-cascaded-moonshine
+display_name: "Loom Cascaded (Moonshine Streaming Tiny + Gemma-4-E4B + Qwen3-TTS Base Q4)"
+description: "Moonshine Streaming Tiny ASR cascaded into Gemma-4-E4B-it (vision + tools) and Qwen3-TTS base-q4-c16-p4."
+inference_backend: loom
+maturity: experimental
+estimated_gtt_gb: 7.0
+capabilities:
+  audio_input: false
+  native_audio_output: false
+  full_duplex_ws: false
+  vision: true
+  native_tools: true
+  parallel_stt_audit: false
+  custom_voice_tts: true
+defaults:
+  inference_backend: loom
+  loom_speech_url: "http://127.0.0.1:13320"
+  loom_llm_url: "http://127.0.0.1:13321"
+  loom_tts_url: "http://127.0.0.1:13320"
+  loom_stt_model: "moonshine-streaming-tiny"
+  loom_llm_model: "google/gemma-4-E4B-it"
+  loom_tts_model: "Qwen/Qwen3-TTS-12Hz-1.7B"
+  loom_tts_voice: "reference"
+  loom_tts_supports_instructions: false
+  loom_audio_input_enabled: false
+  loom_audio_trim_silence: true
+  loom_vision_enabled: true

@@ -1,0 +1,26 @@
+stack_id: loom-qwen3-omni-tts-custom-q4
+display_name: "Loom Qwen3-Omni Thinker + Qwen3-TTS CustomVoice Q4"
+description: "Qwen3-Omni-30B-A3B Thinker (AuT audio + Vision + MoE tools) paired with Qwen3-TTS-12Hz-1.7B custom-q4 supporting style instructions."
+inference_backend: loom
+maturity: experimental
+estimated_gtt_gb: 23.0
+capabilities:
+  audio_input: true
+  native_audio_output: false
+  full_duplex_ws: false
+  vision: true
+  native_tools: true
+  parallel_stt_audit: true
+  custom_voice_tts: true
+defaults:
+  inference_backend: loom
+  loom_speech_url: "http://127.0.0.1:13320"
+  loom_llm_url: "http://127.0.0.1:13321"
+  loom_tts_url: "http://127.0.0.1:13320"
+  loom_llm_model: "qwen3-omni-thinker"
+  loom_tts_model: "qwen3-tts-custom-q4"
+  loom_tts_voice: "aiden"
+  loom_tts_supports_instructions: true
+  loom_audio_input_enabled: true
+  loom_audio_trim_silence: true
+  loom_vision_enabled: true

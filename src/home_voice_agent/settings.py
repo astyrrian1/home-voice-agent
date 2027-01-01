@@ -236,6 +236,9 @@ class Settings(BaseSettings):
         default="http://127.0.0.1:13320", validation_alias="LOOM_SPEECH_URL"
     )
     loom_llm_url: str = Field(default="http://127.0.0.1:13321", validation_alias="LOOM_LLM_URL")
+    loom_llm_model: str = Field(default="", validation_alias="LOOM_LLM_MODEL")
+    loom_stt_model: str = Field(default="", validation_alias="LOOM_STT_MODEL")
+    loom_vision_enabled: bool = Field(default=True, validation_alias="LOOM_VISION_ENABLED")
     loom_tts_url: str = Field(default="", validation_alias="LOOM_TTS_URL")
     loom_tts_model: str = Field(default="", validation_alias="LOOM_TTS_MODEL")
     loom_tts_voice: str = Field(default="aiden", validation_alias="LOOM_TTS_VOICE")

@@ -308,3 +308,78 @@ def test_prefill_empty_or_single_token_keeps_checkpoint_aligned_and_avoids_fragm
         await engine.aclose()
 
     asyncio.run(_run())
+
+
+def test_loom_model_overrides_and_vision_disabled() -> None:
+    seen_chat_payloads: list[dict[str, object]] = []
+    seen_stt_models: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/audio/speech":
+            return httpx.Response(200, content=b"\x01\x00" * 1200)
+        if request.url.path == "/v1/audio/transcriptions":
+            body = request.content.decode("latin-1")
+            seen_stt_models.append(body)
+            return httpx.Response(200, json={"text": "Hello there."})
+        if request.url.path == "/v1/chat/completions":
+            payload = json.loads(request.content.decode("utf-8"))
+            seen_chat_payloads.append(payload)
+            if payload.get("stream"):
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/event-stream"},
+                    text=(
+                        'data: {"choices":[{"delta":{"content":"Hi, how can I help?"}}]}\n\n'
+                        "data: [DONE]\n\n"
+                    ),
+                )
+            return httpx.Response(
+                200,
+                headers={"x-loom-checkpoint": "ckpt-novis"},
+                json={"choices": [{"message": {"content": "Visitor arrived."}}]},
+            )
+        return httpx.Response(404)
+
+    async def _run() -> None:
+        cfg = Settings(
+            passive_mode=True,
+            loom_llm_model="custom-text-llm",
+            loom_stt_model="custom-stt-model",
+            loom_tts_model="kokoro-82m",
+            loom_vision_enabled=False,
+        )
+        engine = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(handler),
+        )
+        assert engine.needs_vocoder_cushion is False
+        assert engine._effective_llm_model() == "custom-text-llm"
+        assert engine._stt_model_name == "custom-stt-model"
+
+        ctx = LoomSessionContext(session_id="sess-novis")
+        await engine.prefill_session_context(ctx=ctx, snapshot_jpeg=b"\xff\xd8\xff\xe0img")
+        assert ctx.visual_summary == ""
+        assert seen_chat_payloads[0]["model"] == "custom-text-llm"
+        assert "image_url" not in json.dumps(seen_chat_payloads[0]["messages"])
+
+        await engine.run_live_vision_greeting(
+            ctx=ctx,
+            snapshot_jpeg=b"\xff\xd8\xff\xe0img",
+            person_detected=True,
+            generation_id=1,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda _chunk, _gen: None,
+        )
+        assert seen_chat_payloads[1]["model"] == "custom-text-llm"
+        assert "image_url" not in json.dumps(seen_chat_payloads[1]["messages"])
+
+        text, _elapsed = await engine.transcribe_pcm16_16k(b"\x01\x00" * 1600)
+        assert text == "Hello there."
+        assert "custom-stt-model" in seen_stt_models[0]
+
+        desc = await engine._describe_snapshot_jpeg(b"\xff\xd8\xff\xe0img")
+        assert desc == ""
+        await engine.aclose()
+
+    asyncio.run(_run())
