@@ -41,6 +41,7 @@ from .loom_text import (
 from .metrics import AgentMetrics
 from .prompts import (
     CONCIERGE_TOOLS,
+    PromptCatalog,
     build_system_prompt,
     load_prompt_catalog,
 )
@@ -439,6 +440,60 @@ class LoomConversationEngine:
     def _extra_llm_body(self) -> dict[str, Any]:
         return {"chat_template_kwargs": {"enable_thinking": False}}
 
+    def _build_system_prompt(self, ctx: LoomSessionContext) -> str:
+        return build_system_prompt(ctx, settings=self.settings)
+
+    def _build_step2_assistant_message(
+        self,
+        *,
+        step1_preamble: str,
+        tool_calls: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        return {
+            "role": "assistant",
+            "content": step1_preamble or None,
+            "tool_calls": tool_calls,
+        }
+
+    def _build_tool_result_payload(
+        self,
+        fn_name: str,
+        *,
+        end_requested: bool,
+        was_already_notified: bool,
+        catalog: PromptCatalog,
+    ) -> dict[str, Any]:
+        if fn_name == "notify_occupants":
+            if end_requested:
+                mode = "closing_after_notify"
+                note = "Household notified and session ending. Give a brief, warm closing thank-you and farewell (do NOT tell them to wait)."
+            else:
+                mode = "post_notify"
+                note = catalog.post_notify_tool_note
+            return {
+                "ok": True,
+                "status": (
+                    "already_notified_earlier" if was_already_notified else "household_notified"
+                ),
+                "mode": mode,
+                "note": note,
+            }
+        return {"ok": True, "status": "ending_session"}
+
+    def _sanitize_model_reply(self, reply_text: str) -> str:
+        return reply_text
+
+    def _fallback_post_tool_reply(
+        self,
+        *,
+        ctx: LoomSessionContext,
+        visitor_transcript: str,
+        notification: OccupantNotification | None,
+        end_requested: bool,
+    ) -> str:
+        del ctx, visitor_transcript, notification, end_requested
+        return ""
+
     def _resolve_inline_tone_voice_and_atempo(
         self,
         ctx: LoomSessionContext,
@@ -553,9 +608,8 @@ class LoomConversationEngine:
         prompt = (
             system_prompt
             if system_prompt is not None
-            else build_system_prompt(
+            else self._build_system_prompt(
                 LoomSessionContext(session_id="prefix-warmup", door_state="closed"),
-                settings=self.settings,
             )
         )
         client = self._get_client()
@@ -659,9 +713,8 @@ class LoomConversationEngine:
         previous_greeting: str = "",
     ) -> str:
         """Statelessly generate a fresh, time-of-day-aware opening greeting for the next visitor."""
-        sys_prompt = build_system_prompt(
+        sys_prompt = self._build_system_prompt(
             LoomSessionContext(session_id="greeting-gen", door_state="closed"),
-            settings=self.settings,
         )
         env_clean = " ".join((environment_context or "").split()).strip()
         env_block = (
@@ -728,9 +781,7 @@ class LoomConversationEngine:
     ) -> LoomTurnResult:
         """Prefill system+environment+porch snapshot AND stream a live spoken opening greeting in one pass."""
         if not ctx.messages:
-            ctx.messages.append(
-                {"role": "system", "content": build_system_prompt(ctx, settings=self.settings)}
-            )
+            ctx.messages.append({"role": "system", "content": self._build_system_prompt(ctx)})
         env_note = ctx.environment_context.strip()
         env_prefix = (
             f"<trusted_environment_context>{env_note}</trusted_environment_context>\n"
@@ -960,9 +1011,7 @@ class LoomConversationEngine:
         """
         catalog = load_prompt_catalog(settings=self.settings)
         if not ctx.messages:
-            ctx.messages.append(
-                {"role": "system", "content": build_system_prompt(ctx, settings=self.settings)}
-            )
+            ctx.messages.append({"role": "system", "content": self._build_system_prompt(ctx)})
 
         env_note = ctx.environment_context.strip()
         env_prefix = (
@@ -1247,9 +1296,7 @@ class LoomConversationEngine:
                 on_visitor_transcript(transcript)
 
             if not ctx.messages:
-                ctx.messages.append(
-                    {"role": "system", "content": build_system_prompt(ctx, settings=self.settings)}
-                )
+                ctx.messages.append({"role": "system", "content": self._build_system_prompt(ctx)})
             prior_messages = list(ctx.messages)
             prior_checkpoint = ctx.loom_checkpoint
             prior_pending_note = ctx.pending_camera_note
@@ -1642,8 +1689,15 @@ class LoomConversationEngine:
                                 )
                                 if clause is None:
                                     break
+                                sanitized_clause = (
+                                    self._sanitize_model_reply(clause)
+                                    if not emitted_any_clause
+                                    else clause
+                                )
+                                if not sanitized_clause:
+                                    continue
                                 emitted_any_clause = True
-                                tts_queue.put_nowait(clause)
+                                tts_queue.put_nowait(sanitized_clause)
 
                         for tc in delta.get("tool_calls") or []:
                             if not isinstance(tc, dict):
@@ -1818,6 +1872,7 @@ class LoomConversationEngine:
             fallback_purpose=resolved_fallback_purpose,
         )
         reply_text, reply_tone = extract_inline_tone_cue(reply_text, strip_unclosed=True)
+        reply_text = self._sanitize_model_reply(reply_text)
         if reply_tone and not tone_state["cue"]:
             tone_state["cue"] = reply_tone
         trailing, trail_notif, trail_end = extract_inline_tool_calls(
@@ -1825,6 +1880,7 @@ class LoomConversationEngine:
             fallback_purpose=resolved_fallback_purpose,
         )
         trailing, trail_tone = extract_inline_tone_cue(trailing, strip_unclosed=True)
+        trailing = self._sanitize_model_reply(trailing)
         if trail_tone and not tone_state["cue"]:
             tone_state["cue"] = trail_tone
         if trail_notif is not None and inline_notif is None:
@@ -1939,33 +1995,19 @@ class LoomConversationEngine:
                 )
             else:
                 ctx.messages.append(
-                    {
-                        "role": "assistant",
-                        "content": step1_preamble or None,
-                        "tool_calls": structured_calls,
-                    }
+                    self._build_step2_assistant_message(
+                        step1_preamble=step1_preamble,
+                        tool_calls=structured_calls,
+                    )
                 )
                 for tc in structured_calls:
                     fn_name = tc["function"]["name"]
-                    if fn_name == "notify_occupants":
-                        if end_requested:
-                            mode = "closing_after_notify"
-                            note = "Household notified and session ending. Give a brief, warm closing thank-you and farewell (do NOT tell them to wait)."
-                        else:
-                            mode = "post_notify"
-                            note = catalog.post_notify_tool_note
-                        tool_payload: dict[str, Any] = {
-                            "ok": True,
-                            "status": (
-                                "already_notified_earlier"
-                                if was_already_notified
-                                else "household_notified"
-                            ),
-                            "mode": mode,
-                            "note": note,
-                        }
-                    else:
-                        tool_payload = {"ok": True, "status": "ending_session"}
+                    tool_payload = self._build_tool_result_payload(
+                        fn_name,
+                        end_requested=end_requested,
+                        was_already_notified=was_already_notified,
+                        catalog=catalog,
+                    )
                     ctx.messages.append(
                         {
                             "role": "tool",
@@ -2039,6 +2081,7 @@ class LoomConversationEngine:
                 step2_reply, s2_reply_tone = extract_inline_tone_cue(
                     step2_reply, strip_unclosed=True
                 )
+                step2_reply = self._sanitize_model_reply(step2_reply)
                 if s2_reply_tone and not tone_state["cue"]:
                     tone_state["cue"] = s2_reply_tone
                 step2_trailing, s2_trail_notif, s2_trail_end = extract_inline_tool_calls(
@@ -2048,6 +2091,7 @@ class LoomConversationEngine:
                 step2_trailing, s2_trail_tone = extract_inline_tone_cue(
                     step2_trailing, strip_unclosed=True
                 )
+                step2_trailing = self._sanitize_model_reply(step2_trailing)
                 if s2_trail_tone and not tone_state["cue"]:
                     tone_state["cue"] = s2_trail_tone
                 s2_struct_notif, s2_struct_end = parse_structured_tool_outcomes(
@@ -2123,6 +2167,58 @@ class LoomConversationEngine:
             )
             _maybe_fire_notification(notification)
 
+        # Optional engine-specific post-tool empty-reply fallback (no-op for base Gemma-4 engine).
+        if (
+            not reply_text
+            and not is_cancelled()
+            and (notification is not None or end_requested)
+        ):
+            fallback_reply = self._fallback_post_tool_reply(
+                ctx=ctx,
+                visitor_transcript=visitor_transcript,
+                notification=notification,
+                end_requested=end_requested,
+            )
+            if fallback_reply:
+                reply_text = fallback_reply
+                substituted_synthetic_reply = True
+                voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
+                    ctx, tone_state["cue"]
+                )
+                ok = await self.stream_tts_clause(
+                    fallback_reply,
+                    generation_id=generation_id,
+                    is_cancelled=is_cancelled,
+                    on_tts_pcm24k=_deliver_pcm,
+                    on_tts_clause_start=_track_clause,
+                    instructions_override=(tone_state["cue"] or ctx.tts_instructions or None),
+                    voice_override=voice_override,
+                    atempo_override=atempo_override,
+                    supports_instructions_override=ctx.tts_supports_instructions,
+                )
+                if not ok and is_cancelled():
+                    _rollback_barge_in(
+                        ctx,
+                        pre_messages=rb_messages,
+                        pre_ckpt=(str(tb_state["ckpt"]) if tb_state["entered"] else rb_ckpt),
+                        pre_pending_note=pre_pending_note,
+                        pre_interrupted_note=pre_interrupted_note,
+                        pre_interrupted_user_text=pre_interrupted_user_text,
+                        visitor_transcript=visitor_transcript,
+                        spoken_clauses=rb_spoken,
+                        preserve_tool_boundary=bool(tb_state["entered"]),
+                    )
+                    return LoomTurnResult(
+                        visitor_transcript=visitor_transcript,
+                        assistant_reply="",
+                        notification=notification,
+                        cancelled=True,
+                        barge_in_rolled_back=True,
+                        stt_latency_seconds=stt_latency_seconds,
+                        llm_ttft_seconds=ttft_sec or 0.0,
+                        first_audio_seconds=first_audio_sec or 0.0,
+                    )
+
         rolled_back = False
         if is_cancelled():
             entered = bool(tb_state["entered"])
@@ -2156,7 +2252,10 @@ class LoomConversationEngine:
                 ]
                 if notify_calls:
                     ctx.messages.append(
-                        {"role": "assistant", "content": None, "tool_calls": notify_calls}
+                        self._build_step2_assistant_message(
+                            step1_preamble="",
+                            tool_calls=notify_calls,
+                        )
                     )
                     for tc in notify_calls:
                         ctx.messages.append(
@@ -2233,9 +2332,7 @@ class LoomConversationEngine:
                 visitor_transcript="", assistant_reply="", cancelled=is_cancelled()
             )
         if not ctx.messages:
-            ctx.messages.append(
-                {"role": "system", "content": build_system_prompt(ctx, settings=self.settings)}
-            )
+            ctx.messages.append({"role": "system", "content": self._build_system_prompt(ctx)})
 
         prior_messages = list(ctx.messages)
         prior_checkpoint = ctx.loom_checkpoint
