@@ -10,12 +10,12 @@ import time
 import uuid
 import wave
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx
 
-from .dsp import LeadingSilenceTrimmer, Pcm24kTempoFilter
+from .dsp import LeadingSilenceTrimmer, Pcm24kTempoFilter, pcm16_rms
 from .loom_lock import LoomLockfile
 from .loom_text import (
     MAX_TTS_CHARS,
@@ -50,6 +50,56 @@ LOGGER = logging.getLogger(__name__)
 MAX_STT_BYTES_16K = 16000 * 2 * 30  # 30 seconds @ 16 kHz mono PCM16
 TTS_STREAM_CHUNK_BYTES = 3840
 MAX_VISION_SNAPSHOT_WIDTH = 1024
+_STT_AUDIT_TIMEOUT_SECONDS = 5.0
+_MIN_AUDIBLE_AUDIO_RMS = 24.0
+_MIN_AUDIBLE_AUDIO_MS = 40
+_FALLBACK_VISITOR_PURPOSE = "Front-door visitor"
+
+
+def _pcm16_has_audible_audio(
+    pcm16_16k: bytes,
+    *,
+    min_rms: float = _MIN_AUDIBLE_AUDIO_RMS,
+    min_duration_ms: int = _MIN_AUDIBLE_AUDIO_MS,
+) -> bool:
+    """Return True if 16 kHz mono PCM16 has non-trivial duration and energy above silence."""
+    even_len = len(pcm16_16k) - (len(pcm16_16k) % 2)
+    min_bytes = max(2, int(min_duration_ms) * 32)  # 16 samples/ms * 2 bytes/sample
+    if even_len < min_bytes:
+        return False
+    return pcm16_rms(pcm16_16k[:even_len]) >= float(min_rms)
+
+
+async def _cancel_and_drain_stt(task: asyncio.Task[tuple[str, float]] | None) -> None:
+    if task is None:
+        return
+    if not task.done():
+        task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    except Exception as exc:
+        LOGGER.debug("Ignoring STT audit error during unwind: %s", exc)
+
+
+async def _await_stt_audit(
+    task: asyncio.Task[tuple[str, float]] | None,
+    *,
+    timeout_seconds: float = _STT_AUDIT_TIMEOUT_SECONDS,
+) -> tuple[str, float]:
+    if task is None:
+        return "", 0.0
+    try:
+        raw_text, elapsed = await asyncio.wait_for(task, timeout=timeout_seconds)
+        return clean_stt_transcript(raw_text), max(0.0, float(elapsed))
+    except TimeoutError:
+        LOGGER.warning("Background STT audit timed out after %.1fs", timeout_seconds)
+        await _cancel_and_drain_stt(task)
+        return "", 0.0
+    except Exception as exc:
+        LOGGER.warning("Background STT audit failed: %s", exc)
+        return "", 0.0
 
 
 def _resize_snapshot_jpeg_if_needed(
@@ -1144,191 +1194,284 @@ class LoomConversationEngine:
             and override_visitor_text is None
         )
         audio_input_part: dict[str, Any] | None = None
-        if override_visitor_text is not None:
-            transcript = clean_stt_transcript(override_visitor_text)
-            stt_sec = max(0.0, float(override_stt_latency_seconds))
-        elif precomputed_transcript is not None:
-            transcript = clean_stt_transcript(precomputed_transcript[0])
-            stt_sec = max(0.0, float(precomputed_transcript[1]))
-            if attach_audio_input:
+        stt_audit_task: asyncio.Task[tuple[str, float]] | None = None
+        non_blocking_stt = False
+        transcript = ""
+        stt_sec = 0.0
+        try:
+            if override_visitor_text is not None:
+                transcript = clean_stt_transcript(override_visitor_text)
+                stt_sec = max(0.0, float(override_stt_latency_seconds))
+            elif precomputed_transcript is not None:
+                transcript = clean_stt_transcript(precomputed_transcript[0])
+                stt_sec = max(0.0, float(precomputed_transcript[1]))
+                if attach_audio_input:
+                    audio_input_part = await asyncio.to_thread(
+                        _build_audio_input_part,
+                        pcm16_16k,
+                        trim_silence=self.settings.loom_audio_trim_silence,
+                    )
+            elif attach_audio_input:
+                # Start Granite STT audit in the background without blocking audio-native LLM dispatch.
+                stt_audit_task = asyncio.create_task(self.transcribe_pcm16_16k(pcm16_16k))
+                if not _pcm16_has_audible_audio(pcm16_16k):
+                    transcript, stt_sec = await _await_stt_audit(stt_audit_task)
+                    stt_audit_task = None
+                    if not transcript or is_cancelled():
+                        return LoomTurnResult(
+                            visitor_transcript=transcript,
+                            assistant_reply="",
+                            cancelled=is_cancelled(),
+                            stt_latency_seconds=stt_sec,
+                        )
+                    attach_audio_input = False
+                else:
+                    audio_input_part = await asyncio.to_thread(
+                        _build_audio_input_part,
+                        pcm16_16k,
+                        trim_silence=self.settings.loom_audio_trim_silence,
+                    )
+                    non_blocking_stt = True
+            else:
+                transcript, stt_sec = await self.transcribe_pcm16_16k(pcm16_16k)
+
+            if (not non_blocking_stt and not transcript) or is_cancelled():
+                return LoomTurnResult(
+                    visitor_transcript=transcript,
+                    assistant_reply="",
+                    cancelled=is_cancelled(),
+                    stt_latency_seconds=stt_sec,
+                )
+
+            if not non_blocking_stt and on_visitor_transcript is not None:
+                on_visitor_transcript(transcript)
+
+            if not ctx.messages:
+                ctx.messages.append(
+                    {"role": "system", "content": build_system_prompt(ctx, settings=self.settings)}
+                )
+            prior_messages = list(ctx.messages)
+            prior_checkpoint = ctx.loom_checkpoint
+            prior_pending_note = ctx.pending_camera_note
+            prior_interrupted_note = ctx.interrupted_assistant_note
+            prior_interrupted_user = ctx.interrupted_user_text
+            prior_notified_occupants = ctx.notified_occupants
+            context_notes: list[str] = []
+            if ctx.pending_camera_note:
+                context_notes.append(f"[Updated camera note: {ctx.pending_camera_note}]")
+                ctx.pending_camera_note = ""
+            if ctx.interrupted_assistant_note:
+                context_notes.append(
+                    f"<interrupted_prior_reply>{ctx.interrupted_assistant_note}</interrupted_prior_reply>"
+                )
+                ctx.interrupted_assistant_note = ""
+            if ctx.interrupted_user_text:
+                context_notes.append(
+                    f"<interrupted_prior_visitor_utterance>{ctx.interrupted_user_text}</interrupted_prior_visitor_utterance>"
+                )
+                ctx.interrupted_user_text = ""
+
+            merged_prior_user: str | None = (
+                ctx.messages[-1]["content"]
+                if ctx.messages[-1]["role"] == "user"
+                and isinstance(ctx.messages[-1].get("content"), str)
+                else None
+            )
+            prior_text_parts = (
+                [merged_prior_user, *context_notes]
+                if merged_prior_user is not None
+                else context_notes
+            )
+            if attach_audio_input and audio_input_part is None:
                 audio_input_part = await asyncio.to_thread(
                     _build_audio_input_part,
                     pcm16_16k,
                     trim_silence=self.settings.loom_audio_trim_silence,
                 )
-        elif attach_audio_input:
-            (transcript, stt_sec), audio_input_part = await asyncio.gather(
-                self.transcribe_pcm16_16k(pcm16_16k),
-                asyncio.to_thread(
-                    _build_audio_input_part,
-                    pcm16_16k,
-                    trim_silence=self.settings.loom_audio_trim_silence,
-                ),
+            if non_blocking_stt:
+                pre_transcript_text = "\n".join(prior_text_parts)
+                user_content: Any = (
+                    [audio_input_part, {"type": "text", "text": pre_transcript_text}]
+                    if pre_transcript_text
+                    else [audio_input_part]
+                )
+                fallback_user_text = pre_transcript_text
+            else:
+                user_turn_content = "\n".join([*context_notes, transcript])
+                fallback_user_text = (
+                    f"{merged_prior_user}\n{user_turn_content}"
+                    if merged_prior_user is not None
+                    else user_turn_content
+                )
+                user_content = (
+                    [audio_input_part, {"type": "text", "text": fallback_user_text}]
+                    if attach_audio_input and audio_input_part is not None
+                    else fallback_user_text
+                )
+            user_msg_index = (
+                len(ctx.messages) - 1 if merged_prior_user is not None else len(ctx.messages)
             )
-        else:
-            transcript, stt_sec = await self.transcribe_pcm16_16k(pcm16_16k)
+            if merged_prior_user is not None:
+                ctx.messages[-1] = {"role": "user", "content": user_content}
+            else:
+                ctx.messages.append({"role": "user", "content": user_content})
 
-        if not transcript or is_cancelled():
-            return LoomTurnResult(
-                visitor_transcript=transcript,
-                assistant_reply="",
-                cancelled=is_cancelled(),
-                stt_latency_seconds=stt_sec,
-            )
+            def _resolve_fallback_purpose() -> str:
+                if (
+                    stt_audit_task is not None
+                    and stt_audit_task.done()
+                    and not stt_audit_task.cancelled()
+                ):
+                    try:
+                        done_text, _ = stt_audit_task.result()
+                        cleaned_done = clean_stt_transcript(done_text)
+                        if cleaned_done:
+                            return cleaned_done
+                    except Exception:
+                        pass
+                return transcript or _FALLBACK_VISITOR_PURPOSE
 
-        if on_visitor_transcript is not None:
-            on_visitor_transcript(transcript)
-
-        if not ctx.messages:
-            ctx.messages.append(
-                {"role": "system", "content": build_system_prompt(ctx, settings=self.settings)}
-            )
-        prior_messages = list(ctx.messages)
-        prior_checkpoint = ctx.loom_checkpoint
-        prior_pending_note = ctx.pending_camera_note
-        prior_interrupted_note = ctx.interrupted_assistant_note
-        prior_interrupted_user = ctx.interrupted_user_text
-        prior_notified_occupants = ctx.notified_occupants
-        user_turn_content = transcript
-        if ctx.pending_camera_note:
-            user_turn_content = (
-                f"[Updated camera note: {ctx.pending_camera_note}]\n{user_turn_content}"
-            )
-            ctx.pending_camera_note = ""
-        if ctx.interrupted_assistant_note:
-            user_turn_content = (
-                f"<interrupted_prior_reply>{ctx.interrupted_assistant_note}</interrupted_prior_reply>\n"
-                f"{user_turn_content}"
-            )
-            ctx.interrupted_assistant_note = ""
-        if ctx.interrupted_user_text:
-            user_turn_content = (
-                f"<interrupted_prior_visitor_utterance>{ctx.interrupted_user_text}</interrupted_prior_visitor_utterance>\n"
-                f"{user_turn_content}"
-            )
-            ctx.interrupted_user_text = ""
-        fallback_user_text = user_turn_content
-        if attach_audio_input and audio_input_part is None:
-            audio_input_part = await asyncio.to_thread(
-                _build_audio_input_part,
-                pcm16_16k,
-                trim_silence=self.settings.loom_audio_trim_silence,
-            )
-        if ctx.messages[-1]["role"] == "user" and isinstance(ctx.messages[-1].get("content"), str):
-            # Maintain strict user/assistant alternation if a prior turn failed before replying
-            fallback_user_text = f"{ctx.messages[-1]['content']}\n{user_turn_content}"
-            user_content: Any = (
-                [
-                    audio_input_part,
-                    {"type": "text", "text": fallback_user_text},
-                ]
-                if attach_audio_input and audio_input_part is not None
-                else fallback_user_text
-            )
-            ctx.messages[-1] = {
-                "role": "user",
-                "content": user_content,
-            }
-        else:
-            user_content = (
-                [
-                    audio_input_part,
-                    {"type": "text", "text": user_turn_content},
-                ]
-                if attach_audio_input and audio_input_part is not None
-                else user_turn_content
-            )
-            ctx.messages.append({"role": "user", "content": user_content})
-
-        spoken_clauses: list[str] = []
-        tool_boundary_state: dict[str, Any] = {"entered": False, "ckpt": prior_checkpoint}
-        try:
+            spoken_clauses: list[str] = []
+            tool_boundary_state: dict[str, Any] = {"entered": False, "ckpt": prior_checkpoint}
             try:
-                return await self._stream_llm_and_tts(
-                    ctx=ctx,
-                    visitor_transcript=transcript,
-                    stt_latency_seconds=stt_sec,
-                    turn_t0=turn_t0,
-                    generation_id=generation_id,
-                    is_cancelled=is_cancelled,
-                    on_tts_pcm24k=on_tts_pcm24k,
-                    on_tts_clause_start=on_tts_clause_start,
-                    on_notification=on_notification,
+                try:
+                    turn_result = await self._stream_llm_and_tts(
+                        ctx=ctx,
+                        visitor_transcript=transcript,
+                        stt_latency_seconds=stt_sec,
+                        turn_t0=turn_t0,
+                        generation_id=generation_id,
+                        is_cancelled=is_cancelled,
+                        on_tts_pcm24k=on_tts_pcm24k,
+                        on_tts_clause_start=on_tts_clause_start,
+                        on_notification=on_notification,
+                        pre_messages=prior_messages,
+                        pre_ckpt=prior_checkpoint,
+                        pre_pending_note=prior_pending_note,
+                        pre_interrupted_note=prior_interrupted_note,
+                        pre_interrupted_user_text=prior_interrupted_user,
+                        spoken_clauses=spoken_clauses,
+                        tool_boundary_state=tool_boundary_state,
+                        fallback_purpose_getter=(
+                            _resolve_fallback_purpose if non_blocking_stt else None
+                        ),
+                    )
+                except httpx.HTTPStatusError as exc:
+                    status_code = exc.response.status_code if exc.response is not None else 0
+                    is_chat_request = (
+                        exc.request is not None
+                        and exc.request.url.path.rstrip("/").endswith("/chat/completions")
+                    )
+                    if (
+                        not attach_audio_input
+                        or not is_chat_request
+                        or status_code not in (400, 422)
+                        or spoken_clauses
+                        or bool(tool_boundary_state["entered"])
+                        or ctx.notified_occupants != prior_notified_occupants
+                    ):
+                        raise
+                    if stt_audit_task is not None:
+                        transcript, stt_sec = await _await_stt_audit(stt_audit_task)
+                        stt_audit_task = None
+                        non_blocking_stt = False
+                        if not transcript or is_cancelled():
+                            ctx.messages[:] = prior_messages
+                            ctx.loom_checkpoint = prior_checkpoint
+                            ctx.pending_camera_note = prior_pending_note
+                            ctx.interrupted_assistant_note = prior_interrupted_note
+                            ctx.interrupted_user_text = prior_interrupted_user
+                            return LoomTurnResult(
+                                visitor_transcript=transcript,
+                                assistant_reply="",
+                                cancelled=is_cancelled(),
+                                stt_latency_seconds=stt_sec,
+                            )
+                        if on_visitor_transcript is not None:
+                            on_visitor_transcript(transcript)
+                        fallback_user_text = "\n".join([*prior_text_parts, transcript])
+                    LOGGER.warning(
+                        "LLM rejected input_audio with HTTP %d on %s; retrying with plain text transcript.",
+                        status_code,
+                        ctx.session_id,
+                    )
+                    ctx.messages[:] = prior_messages
+                    ctx.loom_checkpoint = prior_checkpoint
+                    if ctx.messages[-1]["role"] == "user" and isinstance(
+                        ctx.messages[-1].get("content"), str
+                    ):
+                        ctx.messages[-1] = {"role": "user", "content": fallback_user_text}
+                    else:
+                        ctx.messages.append({"role": "user", "content": fallback_user_text})
+                    return await self._stream_llm_and_tts(
+                        ctx=ctx,
+                        visitor_transcript=transcript,
+                        stt_latency_seconds=stt_sec,
+                        turn_t0=turn_t0,
+                        generation_id=generation_id,
+                        is_cancelled=is_cancelled,
+                        on_tts_pcm24k=on_tts_pcm24k,
+                        on_tts_clause_start=on_tts_clause_start,
+                        on_notification=on_notification,
+                        pre_messages=prior_messages,
+                        pre_ckpt=prior_checkpoint,
+                        pre_pending_note=prior_pending_note,
+                        pre_interrupted_note=prior_interrupted_note,
+                        pre_interrupted_user_text=prior_interrupted_user,
+                        spoken_clauses=spoken_clauses,
+                        tool_boundary_state=tool_boundary_state,
+                    )
+                if non_blocking_stt and stt_audit_task is not None:
+                    transcript, stt_sec = await _await_stt_audit(stt_audit_task)
+                    stt_audit_task = None
+                    if transcript and on_visitor_transcript is not None:
+                        on_visitor_transcript(transcript)
+                    if turn_result.barge_in_rolled_back:
+                        if transcript and not bool(tool_boundary_state["entered"]):
+                            ctx.interrupted_user_text = _merge_interrupted_user_text(
+                                prior_interrupted_user,
+                                transcript,
+                            )
+                    elif (
+                        user_msg_index < len(ctx.messages)
+                        and ctx.messages[user_msg_index].get("role") == "user"
+                        and isinstance(ctx.messages[user_msg_index].get("content"), list)
+                    ):
+                        compact_parts = [*prior_text_parts]
+                        if transcript:
+                            compact_parts.append(transcript)
+                        compact_text = "\n".join(compact_parts) or "[audio message]"
+                        ctx.messages[user_msg_index] = {"role": "user", "content": compact_text}
+                        ctx.loom_checkpoint = prior_checkpoint
+                    return replace(
+                        turn_result,
+                        visitor_transcript=transcript,
+                        stt_latency_seconds=stt_sec,
+                    )
+                return turn_result
+            except asyncio.CancelledError:
+                entered = bool(tool_boundary_state["entered"])
+                _rollback_barge_in(
+                    ctx,
                     pre_messages=prior_messages,
-                    pre_ckpt=prior_checkpoint,
+                    pre_ckpt=(str(tool_boundary_state["ckpt"]) if entered else prior_checkpoint),
                     pre_pending_note=prior_pending_note,
                     pre_interrupted_note=prior_interrupted_note,
                     pre_interrupted_user_text=prior_interrupted_user,
+                    visitor_transcript=transcript,
                     spoken_clauses=spoken_clauses,
-                    tool_boundary_state=tool_boundary_state,
+                    preserve_tool_boundary=entered,
                 )
-            except httpx.HTTPStatusError as exc:
-                status_code = exc.response.status_code if exc.response is not None else 0
-                is_chat_request = (
-                    exc.request is not None
-                    and exc.request.url.path.rstrip("/").endswith("/chat/completions")
-                )
-                if (
-                    not attach_audio_input
-                    or not is_chat_request
-                    or status_code not in (400, 422)
-                    or spoken_clauses
-                    or bool(tool_boundary_state["entered"])
-                    or ctx.notified_occupants != prior_notified_occupants
-                ):
-                    raise
-                LOGGER.warning(
-                    "LLM rejected input_audio with HTTP %d on %s; retrying with plain text transcript.",
-                    status_code,
-                    ctx.session_id,
-                )
+                raise
+            except Exception:
                 ctx.messages[:] = prior_messages
                 ctx.loom_checkpoint = prior_checkpoint
-                if ctx.messages[-1]["role"] == "user" and isinstance(
-                    ctx.messages[-1].get("content"), str
-                ):
-                    ctx.messages[-1] = {"role": "user", "content": fallback_user_text}
-                else:
-                    ctx.messages.append({"role": "user", "content": fallback_user_text})
-                return await self._stream_llm_and_tts(
-                    ctx=ctx,
-                    visitor_transcript=transcript,
-                    stt_latency_seconds=stt_sec,
-                    turn_t0=turn_t0,
-                    generation_id=generation_id,
-                    is_cancelled=is_cancelled,
-                    on_tts_pcm24k=on_tts_pcm24k,
-                    on_tts_clause_start=on_tts_clause_start,
-                    on_notification=on_notification,
-                    pre_messages=prior_messages,
-                    pre_ckpt=prior_checkpoint,
-                    pre_pending_note=prior_pending_note,
-                    pre_interrupted_note=prior_interrupted_note,
-                    pre_interrupted_user_text=prior_interrupted_user,
-                    spoken_clauses=spoken_clauses,
-                    tool_boundary_state=tool_boundary_state,
-                )
-        except asyncio.CancelledError:
-            entered = bool(tool_boundary_state["entered"])
-            _rollback_barge_in(
-                ctx,
-                pre_messages=prior_messages,
-                pre_ckpt=(str(tool_boundary_state["ckpt"]) if entered else prior_checkpoint),
-                pre_pending_note=prior_pending_note,
-                pre_interrupted_note=prior_interrupted_note,
-                pre_interrupted_user_text=prior_interrupted_user,
-                visitor_transcript=transcript,
-                spoken_clauses=spoken_clauses,
-                preserve_tool_boundary=entered,
-            )
-            raise
-        except Exception:
-            ctx.messages[:] = prior_messages
-            ctx.loom_checkpoint = prior_checkpoint
-            ctx.pending_camera_note = prior_pending_note
-            ctx.interrupted_assistant_note = prior_interrupted_note
-            ctx.interrupted_user_text = prior_interrupted_user
-            raise
+                ctx.pending_camera_note = prior_pending_note
+                ctx.interrupted_assistant_note = prior_interrupted_note
+                ctx.interrupted_user_text = prior_interrupted_user
+                raise
+        finally:
+            await _cancel_and_drain_stt(stt_audit_task)
 
     async def _run_single_llm_stream(
         self,
@@ -1561,8 +1704,14 @@ class LoomConversationEngine:
         pre_interrupted_user_text: str = "",
         spoken_clauses: list[str] | None = None,
         tool_boundary_state: dict[str, Any] | None = None,
+        fallback_purpose_getter: Callable[[], str] | None = None,
     ) -> LoomTurnResult:
         catalog = load_prompt_catalog(settings=self.settings)
+
+        def _fallback_purpose() -> str:
+            if fallback_purpose_getter is not None:
+                return fallback_purpose_getter()
+            return visitor_transcript
         llm_t0 = time.perf_counter()
         pre_turn_checkpoint = ctx.loom_checkpoint
         rb_messages = pre_messages if pre_messages is not None else list(ctx.messages)
@@ -1639,7 +1788,7 @@ class LoomConversationEngine:
             deliver_pcm=_deliver_pcm,
             on_tts_clause_start=_track_clause,
             tone_state=tone_state,
-            fallback_purpose=visitor_transcript,
+            fallback_purpose=_fallback_purpose(),
             on_inline_tool=_on_inline_tool,
         )
         if aborted:
@@ -1663,16 +1812,17 @@ class LoomConversationEngine:
                 first_audio_seconds=first_audio_sec or 0.0,
             )
 
+        resolved_fallback_purpose = _fallback_purpose()
         reply_text, inline_notif, inline_end = extract_inline_tool_calls(
             raw_reply_text,
-            fallback_purpose=visitor_transcript,
+            fallback_purpose=resolved_fallback_purpose,
         )
         reply_text, reply_tone = extract_inline_tone_cue(reply_text, strip_unclosed=True)
         if reply_tone and not tone_state["cue"]:
             tone_state["cue"] = reply_tone
         trailing, trail_notif, trail_end = extract_inline_tool_calls(
             clause_buf.strip(),
-            fallback_purpose=visitor_transcript,
+            fallback_purpose=resolved_fallback_purpose,
         )
         trailing, trail_tone = extract_inline_tone_cue(trailing, strip_unclosed=True)
         if trail_tone and not tone_state["cue"]:
@@ -1685,7 +1835,7 @@ class LoomConversationEngine:
 
         notification, end_requested = parse_structured_tool_outcomes(
             tool_accum,
-            fallback_purpose=visitor_transcript,
+            fallback_purpose=resolved_fallback_purpose,
         )
         if notification is None and inline_notif is not None:
             notification = inline_notif
@@ -1881,9 +2031,10 @@ class LoomConversationEngine:
                         llm_ttft_seconds=ttft_sec or 0.0,
                         first_audio_seconds=first_audio_sec or 0.0,
                     )
+                step2_fallback = _fallback_purpose()
                 step2_reply, s2_inline_notif, s2_inline_end = extract_inline_tool_calls(
                     step2_raw,
-                    fallback_purpose=visitor_transcript,
+                    fallback_purpose=step2_fallback,
                 )
                 step2_reply, s2_reply_tone = extract_inline_tone_cue(
                     step2_reply, strip_unclosed=True
@@ -1892,7 +2043,7 @@ class LoomConversationEngine:
                     tone_state["cue"] = s2_reply_tone
                 step2_trailing, s2_trail_notif, s2_trail_end = extract_inline_tool_calls(
                     step2_clause_buf.strip(),
-                    fallback_purpose=visitor_transcript,
+                    fallback_purpose=step2_fallback,
                 )
                 step2_trailing, s2_trail_tone = extract_inline_tone_cue(
                     step2_trailing, strip_unclosed=True
@@ -1901,7 +2052,7 @@ class LoomConversationEngine:
                     tone_state["cue"] = s2_trail_tone
                 s2_struct_notif, s2_struct_end = parse_structured_tool_outcomes(
                     step2_tools,
-                    fallback_purpose=visitor_transcript,
+                    fallback_purpose=step2_fallback,
                 )
                 extra_notif = s2_struct_notif or s2_inline_notif or s2_trail_notif
                 if notification is None and extra_notif is not None:
@@ -1958,7 +2109,7 @@ class LoomConversationEngine:
             and not ctx.notified_occupants
             and detect_verbal_notification_claim(reply_text)
         ):
-            safe_purpose = visitor_transcript[:160].strip() or "Unscheduled front-door visitor"
+            safe_purpose = _fallback_purpose()[:160].strip() or "Unscheduled front-door visitor"
             LOGGER.warning(
                 "Synthesizing fallback notify_occupants for %s after verbal-only claim: %r",
                 ctx.session_id,

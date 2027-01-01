@@ -252,15 +252,18 @@ def test_audio_input_on_emits_valid_multimodal_wav_part_and_text() -> None:
         assert user_msg["role"] == "user"
         parts = user_msg["content"]
         assert isinstance(parts, list)
-        assert len(parts) == 2
-        audio_part, text_part = parts
+        assert len(parts) == 1
+        audio_part = parts[0]
         assert audio_part["type"] == "input_audio"
         assert audio_part["input_audio"]["format"] == "wav"
         decoded_wav = base64.b64decode(audio_part["input_audio"]["data"])
         channels, sampwidth, framerate, frames = _decode_wav(decoded_wav)
         assert (channels, sampwidth, framerate) == (1, 2, 16000)
         assert frames == pcm
-        assert text_part == {"type": "text", "text": "Hi, leaving a parcel at the door."}
+        assert result.visitor_transcript == "Hi, leaving a parcel at the door."
+        # After turn completion, history is compacted to plain text transcript.
+        user_msgs = [m for m in ctx.messages if m["role"] == "user"]
+        assert user_msgs == [{"role": "user", "content": "Hi, leaving a parcel at the door."}]
         await engine.aclose()
 
     asyncio.run(_run())
@@ -316,7 +319,11 @@ def test_audio_input_on_preserves_prior_user_text_on_alternation_merge() -> None
         assert parts[0]["type"] == "input_audio"
         assert parts[1] == {
             "type": "text",
-            "text": "First failed line.\nSecond attempt here.",
+            "text": "First failed line.",
+        }
+        assert ctx.messages[1] == {
+            "role": "user",
+            "content": "First failed line.\nSecond attempt here.",
         }
         await engine.aclose()
 
@@ -970,3 +977,309 @@ def test_prompt_preserves_spoken_first_ordering_and_bare_tool_leak_safety() -> N
     assert sanitize_tts_text("I am letting them know now. stay_silent") == (
         "I am letting them know now."
     )
+
+
+def test_nonblocking_stt_dispatches_llm_before_granite_completes() -> None:
+    stt_started = asyncio.Event()
+    release_stt = asyncio.Event()
+    llm_started = asyncio.Event()
+    seen_bodies: list[dict[str, Any]] = []
+    transcripts: list[str] = []
+    pcm = _tone_pcm16_16k(600, amplitude=6000)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/chat/completions":
+            seen_bodies.append(json.loads(request.content.decode("utf-8")))
+            llm_started.set()
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream", "x-loom-checkpoint": "ckpt-audio-wav"},
+                content=_sse_bytes([{"choices": [{"delta": {"content": "Got it, thanks!"}}]}]),
+            )
+        if request.url.path == "/v1/audio/speech":
+            return httpx.Response(200, content=b"\x10\x00" * 400)
+        raise AssertionError(f"Unexpected URL: {request.url}")
+
+    async def _run() -> None:
+        cfg = Settings(loom_lock_path=LOCK_PATH, loom_audio_input_enabled=True)
+        engine = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(handler),
+        )
+
+        async def slow_transcribe(_pcm: bytes) -> tuple[str, float]:
+            stt_started.set()
+            await release_stt.wait()
+            return "Hi, dropping off flowers.", 0.35
+
+        ctx = LoomSessionContext(session_id="sess-nonblocking", loom_checkpoint="ckpt-vision")
+        with patch.object(engine, "transcribe_pcm16_16k", side_effect=slow_transcribe):
+            turn_task = asyncio.create_task(
+                engine.run_visitor_turn(
+                    ctx=ctx,
+                    pcm16_16k=pcm,
+                    generation_id=1,
+                    is_cancelled=lambda: False,
+                    on_tts_pcm24k=lambda _chunk, _gen: None,
+                    on_visitor_transcript=transcripts.append,
+                )
+            )
+            await asyncio.wait_for(stt_started.wait(), timeout=2.0)
+            # LLM MUST dispatch while Granite is still blocked on release_stt.
+            await asyncio.wait_for(llm_started.wait(), timeout=2.0)
+            assert not release_stt.is_set()
+            assert transcripts == []
+            user_parts = seen_bodies[0]["messages"][-1]["content"]
+            assert isinstance(user_parts, list)
+            assert len(user_parts) == 1
+            assert user_parts[0]["type"] == "input_audio"
+
+            release_stt.set()
+            result = await asyncio.wait_for(turn_task, timeout=2.0)
+
+        assert transcripts == ["Hi, dropping off flowers."]
+        assert result.visitor_transcript == "Hi, dropping off flowers."
+        assert math.isclose(result.stt_latency_seconds, 0.35, abs_tol=1e-6)
+        assert result.assistant_reply == "Got it, thanks!"
+        # Base64 input_audio part is replaced with plain text transcript after turn completion.
+        user_msgs = [m for m in ctx.messages if m["role"] == "user"]
+        assert user_msgs == [{"role": "user", "content": "Hi, dropping off flowers."}]
+        assert not any(isinstance(m.get("content"), list) for m in ctx.messages)
+        # Stale WAV-turn checkpoint must not remain attached after history compaction.
+        assert ctx.loom_checkpoint == "ckpt-vision"
+        await engine.aclose()
+
+    asyncio.run(_run())
+
+
+def test_nonblocking_stt_silence_guard_falls_back_and_returns_early_on_empty() -> None:
+    chat_calls = 0
+    stt_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal chat_calls, stt_calls
+        if request.url.path == "/v1/audio/transcriptions":
+            stt_calls += 1
+            return httpx.Response(200, json={"text": ""})
+        if request.url.path == "/v1/chat/completions":
+            chat_calls += 1
+            raise AssertionError("LLM must not be called on empty/silent audio")
+        raise AssertionError(f"Unexpected URL: {request.url}")
+
+    async def _run() -> None:
+        cfg = Settings(loom_lock_path=LOCK_PATH, loom_audio_input_enabled=True)
+        engine = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(handler),
+        )
+        ctx = LoomSessionContext(session_id="sess-silent-guard")
+        pure_silence = _tone_pcm16_16k(1000, amplitude=0)
+        result = await engine.run_visitor_turn(
+            ctx=ctx,
+            pcm16_16k=pure_silence,
+            generation_id=1,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda _chunk, _gen: None,
+        )
+        assert stt_calls == 1
+        assert chat_calls == 0
+        assert result.visitor_transcript == ""
+        assert result.assistant_reply == ""
+        assert ctx.messages == []
+        await engine.aclose()
+
+    asyncio.run(_run())
+
+
+def test_nonblocking_stt_cancellation_and_exception_drain_stt_task() -> None:
+    pcm = _tone_pcm16_16k(600, amplitude=6000)
+
+    async def _run_cancel() -> None:
+        stt_cancelled = asyncio.Event()
+        llm_started = asyncio.Event()
+        stt_done = asyncio.Event()
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/v1/chat/completions":
+                llm_started.set()
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/event-stream"},
+                    content=_sse_bytes([{"choices": [{"delta": {"content": "Hello."}}]}]),
+                )
+            if request.url.path == "/v1/audio/speech":
+                return httpx.Response(200, content=b"\x10\x00" * 400)
+            raise AssertionError(f"Unexpected URL: {request.url}")
+
+        async def blocked_transcribe(_pcm: bytes) -> tuple[str, float]:
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                stt_cancelled.set()
+                raise
+            finally:
+                stt_done.set()
+            return "", 0.0
+
+        cfg = Settings(loom_lock_path=LOCK_PATH, loom_audio_input_enabled=True)
+        engine = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(handler),
+        )
+        ctx = LoomSessionContext(
+            session_id="sess-cancel-stt",
+            messages=[{"role": "system", "content": "System."}],
+        )
+        with patch.object(engine, "transcribe_pcm16_16k", side_effect=blocked_transcribe):
+            task = asyncio.create_task(
+                engine.run_visitor_turn(
+                    ctx=ctx,
+                    pcm16_16k=pcm,
+                    generation_id=1,
+                    is_cancelled=lambda: False,
+                    on_tts_pcm24k=lambda _chunk, _gen: None,
+                )
+            )
+            await asyncio.wait_for(llm_started.wait(), timeout=2.0)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        assert stt_cancelled.is_set()
+        assert stt_done.is_set()
+        assert ctx.messages == [{"role": "system", "content": "System."}]
+        await engine.aclose()
+
+    async def _run_error() -> None:
+        stt_cancelled = asyncio.Event()
+        stt_done = asyncio.Event()
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/v1/chat/completions":
+                return httpx.Response(500, json={"error": {"message": "boom"}})
+            raise AssertionError(f"Unexpected URL: {request.url}")
+
+        async def blocked_transcribe(_pcm: bytes) -> tuple[str, float]:
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                stt_cancelled.set()
+                raise
+            finally:
+                stt_done.set()
+            return "", 0.0
+
+        cfg = Settings(loom_lock_path=LOCK_PATH, loom_audio_input_enabled=True)
+        engine = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(handler),
+        )
+        ctx = LoomSessionContext(
+            session_id="sess-err-stt",
+            pending_camera_note="Visitor at door.",
+            messages=[{"role": "system", "content": "System."}],
+        )
+        with (
+            patch.object(engine, "transcribe_pcm16_16k", side_effect=blocked_transcribe),
+            pytest.raises(httpx.HTTPStatusError),
+        ):
+            await engine.run_visitor_turn(
+                ctx=ctx,
+                pcm16_16k=pcm,
+                generation_id=1,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _chunk, _gen: None,
+            )
+        assert stt_cancelled.is_set()
+        assert stt_done.is_set()
+        assert ctx.pending_camera_note == "Visitor at door."
+        assert ctx.messages == [{"role": "system", "content": "System."}]
+        await engine.aclose()
+
+    asyncio.run(_run_cancel())
+    asyncio.run(_run_error())
+
+
+def test_nonblocking_stt_tool_call_uses_fallback_purpose_and_handles_stt_error() -> None:
+    release_stt = asyncio.Event()
+    fired_notifications: list[Any] = []
+    pcm = _tone_pcm16_16k(600, amplitude=6000)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/chat/completions":
+            sse = _sse_bytes(
+                [
+                    {
+                        "choices": [
+                            {
+                                "delta": {
+                                    "content": "One moment, I will let them know.",
+                                    "tool_calls": [
+                                        {
+                                            "index": 0,
+                                            "id": "call_1",
+                                            "function": {
+                                                "name": "notify_occupants",
+                                                "arguments": "{}",
+                                            },
+                                        }
+                                    ],
+                                }
+                            }
+                        ]
+                    }
+                ]
+            )
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=sse,
+            )
+        if request.url.path == "/v1/audio/speech":
+            return httpx.Response(200, content=b"\x10\x00" * 400)
+        raise AssertionError(f"Unexpected URL: {request.url}")
+
+    async def _run() -> None:
+        cfg = Settings(loom_lock_path=LOCK_PATH, loom_audio_input_enabled=True)
+        engine = LoomConversationEngine(
+            settings=cfg,
+            lock=load_loom_lock(LOCK_PATH),
+            http_transport=httpx.MockTransport(handler),
+        )
+
+        async def failing_stt(_pcm: bytes) -> tuple[str, float]:
+            await release_stt.wait()
+            raise RuntimeError("granite down")
+
+        ctx = LoomSessionContext(session_id="sess-notif-fallback")
+        with patch.object(engine, "transcribe_pcm16_16k", side_effect=failing_stt):
+            task = asyncio.create_task(
+                engine.run_visitor_turn(
+                    ctx=ctx,
+                    pcm16_16k=pcm,
+                    generation_id=1,
+                    is_cancelled=lambda: False,
+                    on_tts_pcm24k=lambda _chunk, _gen: None,
+                    on_notification=fired_notifications.append,
+                )
+            )
+            await asyncio.sleep(0.05)
+            # Tool fired while STT was still pending; clean non-empty fallback used.
+            assert len(fired_notifications) == 1
+            assert fired_notifications[0].purpose == "Front-door visitor"
+            release_stt.set()
+            result = await asyncio.wait_for(task, timeout=2.0)
+
+        assert result.visitor_transcript == ""
+        assert result.notification is not None
+        assert result.notification.purpose == "Front-door visitor"
+        # History compacts audio part even when STT failed.
+        assert not any(isinstance(m.get("content"), list) for m in ctx.messages)
+        user_msgs = [m for m in ctx.messages if m["role"] == "user"]
+        assert user_msgs == [{"role": "user", "content": "[audio message]"}]
+        await engine.aclose()
+
+    asyncio.run(_run())

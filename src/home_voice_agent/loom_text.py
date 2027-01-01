@@ -20,7 +20,7 @@ _CONTROL_TOKEN_RE = re.compile(
 )
 _ALNUM_RE = re.compile(r"[A-Za-z0-9]")
 _CLAUSE_SPLIT_RE = re.compile(r"(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bDr)(?<!\bSt)([.!?]+\s+)")
-_FIRST_CLAUSE_SPLIT_RE = re.compile(r"(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bDr)(?<!\bSt)([.!?;—]+\s+)")
+_FIRST_CLAUSE_SPLIT_RE = re.compile(r"(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bDr)(?<!\bSt)([.!?]+\s+)")
 _PHRASE_BOUNDARY_RE = re.compile(
     r"\s+(?:if|because|unless|until|when|while|although|though|before|after|regarding|and|but|or|so|that)\s+",
     re.IGNORECASE,
@@ -850,9 +850,10 @@ def extract_ready_clause(
     *,
     is_first_clause: bool = False,
     min_split_chars: int = 85,
-    first_clause_min_chars: int = 14,
-    first_clause_soft_max_chars: int = 42,
-    first_clause_hard_max_chars: int = 76,
+    first_clause_min_chars: int = 5,
+    first_clause_comma_min_chars: int = 12,
+    first_clause_soft_max_chars: int = 28,
+    first_clause_hard_max_chars: int = 52,
 ) -> tuple[str | None, str]:
     """Pop a complete sentence/clause early for TTS overlap while blocking inline tool leaks."""
     if "{" in buffer or "}" in buffer or any(m in buffer for m in _INLINE_TOOL_MARKERS):
@@ -869,6 +870,7 @@ def extract_ready_clause(
                 is_first_clause=is_first_clause,
                 min_split_chars=min_split_chars,
                 first_clause_min_chars=first_clause_min_chars,
+                first_clause_comma_min_chars=first_clause_comma_min_chars,
                 first_clause_soft_max_chars=first_clause_soft_max_chars,
                 first_clause_hard_max_chars=first_clause_hard_max_chars,
             )
@@ -884,16 +886,15 @@ def extract_ready_clause(
             remainder = buffer[end_idx:]
             if clause and len(clause) >= first_clause_min_chars:
                 return clause, remainder
+        comma_min = max(first_clause_min_chars, first_clause_comma_min_chars)
         best_split: int | None = None
         for punct in (", ", "; ", " — ", "—"):
-            search_from = max(0, first_clause_min_chars - len(punct))
+            search_from = max(0, comma_min - len(punct))
             idx = buffer.find(punct, search_from)
             if idx != -1:
                 split_at = idx + len(punct)
                 candidate = buffer[:split_at].strip()
-                if len(candidate) >= first_clause_min_chars and (
-                    best_split is None or split_at < best_split
-                ):
+                if len(candidate) >= comma_min and (best_split is None or split_at < best_split):
                     best_split = split_at
         if best_split is not None:
             return buffer[:best_split].strip(), buffer[best_split:].lstrip()
@@ -901,13 +902,15 @@ def extract_ready_clause(
             for phrase_match in _PHRASE_BOUNDARY_RE.finditer(buffer):
                 split_at = phrase_match.start()
                 candidate = buffer[:split_at].strip()
-                if len(candidate) >= first_clause_min_chars:
+                if len(candidate) >= comma_min:
                     return candidate, buffer[split_at:].lstrip()
-        if len(buffer) >= first_clause_hard_max_chars:
-            space_idx = buffer.rfind(" ", first_clause_min_chars, len(buffer) - 1)
+        if len(buffer) >= first_clause_hard_max_chars and not buffer.rstrip().endswith(
+            (".", "!", "?")
+        ):
+            space_idx = buffer.rfind(" ", comma_min, len(buffer) - 1)
             if space_idx != -1:
                 candidate = buffer[:space_idx].strip()
-                if len(candidate) >= first_clause_min_chars:
+                if len(candidate) >= comma_min:
                     return candidate, buffer[space_idx:].lstrip()
         return None, buffer
 
