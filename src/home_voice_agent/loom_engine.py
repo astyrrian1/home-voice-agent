@@ -445,7 +445,19 @@ class LoomConversationEngine:
     def _encode_stt_multipart(self, pcm16_16k: bytes) -> tuple[bytes, str]:
         return _encode_pcm_multipart(self.stt_model_id, pcm16_16k)
 
-    def _extra_llm_body(self) -> dict[str, Any]:
+    def _extra_llm_body(
+        self,
+        ctx: LoomSessionContext | None = None,
+        *,
+        llm_model_override: str | None = None,
+    ) -> dict[str, Any]:
+        # Qwen3-Omni-30B-A3B-Instruct is an Instruct model whose llm_config.json maps
+        # enable_thinking=False to generation_prompt_plain (<think>\n\n</think>\n\n),
+        # which poisons logits into empty tool calls and <|im_start|> loops.
+        if is_qwen3_omni_model(
+            self._effective_llm_model(ctx, llm_model_override=llm_model_override)
+        ):
+            return {}
         return {"chat_template_kwargs": {"enable_thinking": False}}
 
     def _effective_llm_model(
@@ -777,7 +789,7 @@ class LoomConversationEngine:
                 "temperature": 0.4,
                 "max_completion_tokens": 80,
                 "stream": False,
-                **self._extra_llm_body(),
+                **self._extra_llm_body(llm_model_override=llm_model_override),
             },
         )
         resp.raise_for_status()
@@ -1045,6 +1057,31 @@ class LoomConversationEngine:
             clean_reply, _, _ = extract_inline_tool_calls(raw_reply, fallback_purpose="")
             clean_reply, _ = extract_inline_tone_cue(clean_reply, strip_unclosed=True)
             clean_reply = sanitize_tts_text(self._sanitize_model_reply(clean_reply, ctx=ctx))
+            if not clean_reply and not is_cancelled():
+                fallback_greeting = sanitize_tts_text(self.settings.resolved_greeting_text())
+                if fallback_greeting:
+                    LOGGER.warning(
+                        "Live vision greeting returned empty text on %s (model=%s); "
+                        "falling back to configured greeting text.",
+                        ctx.session_id,
+                        self._effective_llm_model(ctx),
+                    )
+                    clean_reply = fallback_greeting
+                    voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
+                        ctx, tone_state["cue"]
+                    )
+                    await self.stream_tts_clause(
+                        clean_reply,
+                        generation_id=generation_id,
+                        is_cancelled=is_cancelled,
+                        on_tts_pcm24k=_deliver_pcm,
+                        on_tts_clause_start=_track_clause,
+                        instructions_override=(tone_state["cue"] or ctx.tts_instructions or None),
+                        voice_override=voice_override,
+                        atempo_override=atempo_override,
+                        supports_instructions_override=ctx.tts_supports_instructions,
+                        tts_model_override=(ctx.tts_model or None),
+                    )
             if clean_reply:
                 ctx.messages.append({"role": "assistant", "content": clean_reply})
             return LoomTurnResult(
@@ -1136,7 +1173,7 @@ class LoomConversationEngine:
                 "temperature": 0.0,
                 "max_completion_tokens": 36,
                 "stream": False,
-                **self._extra_llm_body(),
+                **self._extra_llm_body(ctx=ctx),
             },
         )
         resp.raise_for_status()
@@ -1207,7 +1244,7 @@ class LoomConversationEngine:
                 "temperature": 0.1,
                 "max_completion_tokens": 60,
                 "stream": False,
-                **self._extra_llm_body(),
+                **self._extra_llm_body(llm_model_override=llm_model_override),
             },
         )
         resp.raise_for_status()
@@ -1682,7 +1719,7 @@ class LoomConversationEngine:
             "max_completion_tokens": 140,
             "stream": True,
             "stream_options": {"include_usage": True},
-            **self._extra_llm_body(),
+            **self._extra_llm_body(ctx=ctx),
         }
         try:
             for attempt in range(2):
@@ -2963,7 +3000,13 @@ class OpenAICompatEngine(LoomConversationEngine):
     def _encode_stt_multipart(self, pcm16_16k: bytes) -> tuple[bytes, str]:
         return _encode_wav_multipart(self.stt_model_id, pcm16_16k)
 
-    def _extra_llm_body(self) -> dict[str, Any]:
+    def _extra_llm_body(
+        self,
+        ctx: LoomSessionContext | None = None,
+        *,
+        llm_model_override: str | None = None,
+    ) -> dict[str, Any]:
+        del ctx, llm_model_override
         return {}
 
     def _prepare_tts_payload(

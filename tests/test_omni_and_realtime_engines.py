@@ -59,7 +59,7 @@ def test_loom_omni_engine_hybrid_vs_native_modes() -> None:
     assert hybrid.needs_vocoder_cushion is True
     assert hybrid.llm_model_id == "Qwen/Qwen3-Omni-30B-A3B-Instruct"
     assert hybrid.build_omni_chat_extras() == {}
-    assert hybrid._extra_llm_body() == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert hybrid._extra_llm_body() == {}
     hybrid.bind_verified_models({"models": {"omni": "Qwen/Qwen3-Omni-30B-A3B-Instruct-Q4"}})
     assert hybrid.llm_model_id == "Qwen/Qwen3-Omni-30B-A3B-Instruct-Q4"
 
@@ -76,7 +76,6 @@ def test_loom_omni_engine_hybrid_vs_native_modes() -> None:
         "audio": {"format": "pcm16", "sample_rate": 24000},
     }
     assert native._extra_llm_body() == {
-        "chat_template_kwargs": {"enable_thinking": False},
         "modalities": ["text", "audio"],
         "audio": {"format": "pcm16", "sample_rate": 24000},
     }
@@ -359,7 +358,7 @@ def test_loom_omni_run_visitor_turn_model_id_step2_and_fallback(
     assert len(captured_requests) == 2
     for req in captured_requests:
         assert req["model"] == "Qwen/Qwen3-Omni-30B-A3B-Instruct"
-        assert req["chat_template_kwargs"] == {"enable_thinking": False}
+        assert "chat_template_kwargs" not in req
 
     step1_sys = captured_requests[0]["messages"][0]["content"]
     assert "Tool-call ordering:" in step1_sys

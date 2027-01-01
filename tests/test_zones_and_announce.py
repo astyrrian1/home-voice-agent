@@ -1355,6 +1355,7 @@ def test_per_zone_model_routing_runtime_isolation_and_omni_hooks(tmp_path: Path)
             assert gemma_res.assistant_reply == "One moment."
             gemma_step1, gemma_step2 = chat_bodies[0], chat_bodies[1]
             assert gemma_step1["model"] == "google/gemma-4-E4B-it"
+            assert gemma_step1["chat_template_kwargs"] == {"enable_thinking": False}
             assert "QWEN3-OMNI GUARDRAILS:" not in gemma_step1["messages"][0]["content"]
             gemma_asst = next(m for m in gemma_step2["messages"] if m.get("tool_calls"))
             assert gemma_asst["content"] is None
@@ -1384,6 +1385,7 @@ def test_per_zone_model_routing_runtime_isolation_and_omni_hooks(tmp_path: Path)
             assert omni_res.assistant_reply == "Thanks, let me check."
             omni_step1, omni_step2 = chat_bodies[0], chat_bodies[1]
             assert omni_step1["model"] == "qwen3-omni-thinker"
+            assert "chat_template_kwargs" not in omni_step1
             assert "QWEN3-OMNI GUARDRAILS:" in omni_step1["messages"][0]["content"]
             omni_asst = next(m for m in omni_step2["messages"] if m.get("tool_calls"))
             assert omni_asst["content"] == ""
@@ -1738,6 +1740,27 @@ def test_per_zone_omni_trailing_clause_agent_event_and_think_stripping() -> None
             step2_tool = next(m for m in chat_bodies[1]["messages"] if m.get("role") == "tool")
             assert "next_action" in json.loads(step2_tool["content"])
             assert "not interested" in ev_res.assistant_reply.lower()
+            assert tts_bodies[-1]["model"] == "qwen3-omni-speech"
+            assert tts_bodies[-1]["voice"] == "chelsie"
+
+            # Empty live vision greeting falls back to resolved_greeting_text() on zone TTS.
+            mode["kind"] = "agent_event"
+            tts_bodies.clear()
+            empty_g_ctx = LoomSessionContext(
+                session_id="s-suite-greet-empty",
+                zone_id="primary_suite",
+                llm_model="qwen3-omni-thinker",
+                tts_model="qwen3-omni-speech",
+                tts_voice="chelsie",
+            )
+            empty_g_res = await engine.run_live_vision_greeting(
+                ctx=empty_g_ctx,
+                snapshot_jpeg=None,
+                generation_id=4,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+            )
+            assert empty_g_res.assistant_reply
             assert tts_bodies[-1]["model"] == "qwen3-omni-speech"
             assert tts_bodies[-1]["voice"] == "chelsie"
         finally:

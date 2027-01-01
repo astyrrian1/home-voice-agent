@@ -115,11 +115,17 @@ class LoomOmniEngine(LoomConversationEngine):
             "audio": {"format": "pcm16", "sample_rate": 24000},
         }
 
-    def _extra_llm_body(self) -> dict[str, Any]:
-        # Preserve chat_template_kwargs.enable_thinking=False because Qwen3-Omni's
-        # llm_config.json defaults thinking_default=true.
+    def _extra_llm_body(
+        self,
+        ctx: LoomSessionContext | None = None,
+        *,
+        llm_model_override: str | None = None,
+    ) -> dict[str, Any]:
+        # Omit chat_template_kwargs.enable_thinking=False for Qwen3-Omni-30B-A3B-Instruct:
+        # its llm_config.json routes enable_thinking=False to generation_prompt_plain
+        # (<think>\n\n</think>\n\n), poisoning logits into empty tool calls.
         return {
-            **super()._extra_llm_body(),
+            **super()._extra_llm_body(ctx=ctx, llm_model_override=llm_model_override),
             **self.build_omni_chat_extras(),
         }
 
