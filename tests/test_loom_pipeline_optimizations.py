@@ -880,26 +880,24 @@ def test_tier2_review_regression_guards() -> None:
         extract_inline_tool_calls,
     )
 
-    # 1. Balanced Pythonic stripper on nested parens, urgent=True, and escaped quotes
+    # 1. Balanced Pythonic stripper on nested parens and escaped quotes
     nested_call = (
-        'Got it, thank you. notify_occupants(purpose="Pipe burst (garage)", urgent=True)'
+        'Got it, thank you. notify_occupants(purpose="Pipe burst (garage)")'
     )
     for fn in (extract_inline_tool_calls, extract_completed_inline_tool_prefix):
         stripped, notif, end_req = fn(nested_call)
         assert stripped.strip() == "Got it, thank you."
         assert notif is not None
         assert notif.purpose == "Pipe burst (garage)"
-        assert notif.urgent is True
         assert end_req is False
 
     quoted_call = (
-        'notify_occupants(purpose="Said \\"hello\\" (side gate)", urgent=true) One moment.'
+        'notify_occupants(purpose="Said \\"hello\\" (side gate)") One moment.'
     )
     q_stripped, q_notif, q_end = extract_inline_tool_calls(quoted_call)
     assert q_stripped == "One moment."
     assert q_notif is not None
     assert "side gate" in q_notif.purpose
-    assert q_notif.urgent is True
     assert q_end is False
 
     # 2. Verbal notification claim: urgent/let-me phrases vs strict negations

@@ -816,7 +816,6 @@ class DryRunBackendTransport(httpx.AsyncBaseTransport):
                 elif "session time limit reached" in low:
                     reply_text = "Thanks for your patience this afternoon, please take care!"
                 elif any(k in low for k in ("fedex", "amazon", "sprinkler", "parcel", "package")):
-                    urgent = "sprinkler" in low
                     tool_call = {
                         "index": 0,
                         "id": "call_dry_1",
@@ -829,7 +828,6 @@ class DryRunBackendTransport(httpx.AsyncBaseTransport):
                                     "affiliation": "FedEx" if "fedex" in low else "Courier",
                                     "purpose": last_content[:100],
                                     "announcement": "A visitor is at the front door.",
-                                    "urgent": urgent,
                                 }
                             ),
                         },
@@ -2030,7 +2028,6 @@ def _build_turn_record(
         "assistant_reply": res_reply,
         "notified": notification is not None,
         "notification_purpose": notification.purpose if notification is not None else "",
-        "notification_urgent": notification.urgent if notification is not None else False,
         "end_session_requested": end_session_requested,
         "llm_step_count": len(stream_llms),
         "stt_ms": round(res_stt_ms, 2),

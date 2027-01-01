@@ -643,8 +643,8 @@ def test_http_event_api_active_standalone_lifecycle() -> None:
     asyncio.run(_run())
 
 
-def test_tts_punctuation_collapse_ha_context_entity_and_urgent_standby() -> None:
-    """Verify repeated punctuation collapses cleanly, HA_CONTEXT_ENTITY injects context, and urgent alerts skip small talk."""
+def test_tts_punctuation_collapse_and_ha_context_entity() -> None:
+    """Verify repeated punctuation collapses cleanly and HA_CONTEXT_ENTITY injects context."""
     from home_voice_agent.loom_text import sanitize_tts_text
 
     assert sanitize_tts_text("No!!!") == "No!"
@@ -671,27 +671,26 @@ def test_tts_punctuation_collapse_ha_context_entity_and_urgent_standby() -> None
     ha.apply_state_snapshot([{"entity_id": "input_text.doorbell_context", "state": "unavailable"}])
     assert "Baby is sleeping" not in ha.build_environment_context_note()
 
-    # urgent=True notify_occupants tool response uses urgent_standby mode instead of post_notify_smalltalk
+    # notify_occupants tool response uses post_notify mode
     recorded_tool_messages: list[dict[str, Any]] = []
 
-    def _urgent_handler(req: httpx.Request) -> httpx.Response:
+    def _notify_handler(req: httpx.Request) -> httpx.Response:
         if req.url.path == "/v1/audio/transcriptions":
-            return httpx.Response(200, json={"text": "Emergency at the front door."})
+            return httpx.Response(200, json={"text": "Someone is waiting at the front door."})
         if req.url.path == "/v1/chat/completions":
             body = json.loads(req.content.decode("utf-8"))
             tool_msgs = [m for m in body["messages"] if m.get("role") == "tool"]
             if not tool_msgs:
                 sse = (
-                    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_u1","function":'
+                    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_n1","function":'
                     '{"name":"notify_occupants","arguments":'
                     + json.dumps(
                         json.dumps(
                             {
                                 "visitor_name": "",
                                 "affiliation": "",
-                                "purpose": "Emergency",
-                                "announcement": "Urgent alert at the front door.",
-                                "urgent": True,
+                                "purpose": "Front door visit",
+                                "announcement": "Visitor at the front door.",
                             }
                         )
                     )
@@ -703,7 +702,7 @@ def test_tts_punctuation_collapse_ha_context_entity_and_urgent_standby() -> None
                 )
             recorded_tool_messages.extend(tool_msgs)
             sse2 = (
-                b'data: {"choices":[{"delta":{"content":"The household has been urgently alerted."}}]}\n\n'
+                b'data: {"choices":[{"delta":{"content":"The household has been alerted."}}]}\n\n'
                 b"data: [DONE]\n\n"
             )
             return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse2)
@@ -720,9 +719,9 @@ def test_tts_punctuation_collapse_ha_context_entity_and_urgent_standby() -> None
                 llm_url="http://127.0.0.1:8001",
                 tts_url="http://127.0.0.1:8002",
             ),
-            http_transport=httpx.MockTransport(_urgent_handler),
+            http_transport=httpx.MockTransport(_notify_handler),
         )
-        ctx = LoomSessionContext(session_id="urgent-1")
+        ctx = LoomSessionContext(session_id="notify-1")
         await engine.run_visitor_turn(
             ctx=ctx,
             pcm16_16k=b"\x02\x00" * 1600,
@@ -733,8 +732,7 @@ def test_tts_punctuation_collapse_ha_context_entity_and_urgent_standby() -> None
         await engine.aclose()
         assert recorded_tool_messages
         tool_payload = json.loads(recorded_tool_messages[0]["content"])
-        assert tool_payload["mode"] == "urgent_standby"
-        assert "do NOT make light small talk" in tool_payload["note"]
+        assert tool_payload["mode"] == "post_notify"
 
     asyncio.run(_run())
 

@@ -123,7 +123,6 @@ class LoomSessionContext:
     interrupted_assistant_note: str = ""
     interrupted_user_text: str = ""
     notified_occupants: bool = False
-    notified_urgent: bool = False
     standby_snapshot_refreshed: bool = False
     standby_checkin_sent: bool = False
     messages: list[dict[str, Any]] = field(default_factory=list)
@@ -252,7 +251,6 @@ def _build_structured_tool_calls(
                                 "affiliation": inline_notif.affiliation,
                                 "purpose": inline_notif.purpose,
                                 "announcement": inline_notif.announcement,
-                                "urgent": inline_notif.urgent,
                             }
                         ),
                     },
@@ -1191,7 +1189,6 @@ class LoomConversationEngine:
         prior_interrupted_note = ctx.interrupted_assistant_note
         prior_interrupted_user = ctx.interrupted_user_text
         prior_notified_occupants = ctx.notified_occupants
-        prior_notified_urgent = ctx.notified_urgent
         user_turn_content = transcript
         if ctx.pending_camera_note:
             user_turn_content = (
@@ -1278,7 +1275,6 @@ class LoomConversationEngine:
                     or spoken_clauses
                     or bool(tool_boundary_state["entered"])
                     or ctx.notified_occupants != prior_notified_occupants
-                    or ctx.notified_urgent != prior_notified_urgent
                 ):
                     raise
                 LOGGER.warning(
@@ -1607,14 +1603,12 @@ class LoomConversationEngine:
             nonlocal dispatched_in_turn
             if notif is None or dispatched_in_turn or is_cancelled():
                 return
-            can_notify = (not ctx.notified_occupants) or (notif.urgent and not ctx.notified_urgent)
+            can_notify = not ctx.notified_occupants
             if can_notify:
                 dispatched_in_turn = True
                 if on_notification is not None:
                     on_notification(notif)
                 ctx.notified_occupants = True
-                if notif.urgent:
-                    ctx.notified_urgent = True
 
         early_inline_state: dict[str, Any] = {"notif": None, "end": False}
 
@@ -1755,7 +1749,6 @@ class LoomConversationEngine:
             and reply_text
             and len(reply_text) <= 28
             and not end_requested
-            and not (notification is not None and notification.urgent)
         )
         step1_preamble = reply_text if needs_native_preamble_step2 else ""
         step2_only_reply = ""
@@ -1769,11 +1762,7 @@ class LoomConversationEngine:
                 for tc in structured_calls:
                     fn_name = tc["function"]["name"]
                     if fn_name == "notify_occupants":
-                        is_urgent = notification is not None and notification.urgent
-                        if is_urgent:
-                            mode = "urgent_standby"
-                            note = "Household urgently alerted. Acknowledge briefly and calmly; do NOT make light small talk."
-                        elif end_requested:
+                        if end_requested:
                             mode = "closing_after_notify"
                             note = "Household notified and session ending. Give a brief, warm closing thank-you and farewell (do NOT tell them to wait)."
                         else:
@@ -1809,11 +1798,7 @@ class LoomConversationEngine:
                 for tc in structured_calls:
                     fn_name = tc["function"]["name"]
                     if fn_name == "notify_occupants":
-                        is_urgent = notification is not None and notification.urgent
-                        if is_urgent:
-                            mode = "urgent_standby"
-                            note = "Household urgently alerted. Acknowledge briefly and calmly; do NOT make light small talk."
-                        elif end_requested:
+                        if end_requested:
                             mode = "closing_after_notify"
                             note = "Household notified and session ending. Give a brief, warm closing thank-you and farewell (do NOT tell them to wait)."
                         else:
@@ -1967,39 +1952,25 @@ class LoomConversationEngine:
 
         # Verbal-hallucination safety net: if Gemma promises the visitor it is notifying occupants
         # without emitting a tool call (e.g. RLHF filter on an unusual visitor phrase), synthesize a safe alert!
-        if notification is None and not is_cancelled() and detect_verbal_notification_claim(reply_text):
-            if not ctx.notified_occupants:
-                safe_purpose = visitor_transcript[:160].strip() or "Unscheduled front-door visitor"
-                LOGGER.warning(
-                    "Synthesizing fallback notify_occupants for %s after verbal-only claim: %r",
-                    ctx.session_id,
-                    reply_text,
-                )
-                notification = OccupantNotification(
-                    visitor_name="",
-                    affiliation="",
-                    purpose=safe_purpose,
-                    announcement="Attention: a visitor is waiting at the front door.",
-                )
-                _maybe_fire_notification(notification)
-            elif (
-                not ctx.notified_urgent
-                and "alerting them now" in reply_text.lower()
-            ):
-                safe_purpose = visitor_transcript[:160].strip() or "Urgent front-door alert"
-                LOGGER.warning(
-                    "Synthesizing urgent escalation notify_occupants for %s after verbal-only claim: %r",
-                    ctx.session_id,
-                    reply_text,
-                )
-                notification = OccupantNotification(
-                    visitor_name="",
-                    affiliation="",
-                    purpose=safe_purpose,
-                    announcement="Urgent attention needed at the front door.",
-                    urgent=True,
-                )
-                _maybe_fire_notification(notification)
+        if (
+            notification is None
+            and not is_cancelled()
+            and not ctx.notified_occupants
+            and detect_verbal_notification_claim(reply_text)
+        ):
+            safe_purpose = visitor_transcript[:160].strip() or "Unscheduled front-door visitor"
+            LOGGER.warning(
+                "Synthesizing fallback notify_occupants for %s after verbal-only claim: %r",
+                ctx.session_id,
+                reply_text,
+            )
+            notification = OccupantNotification(
+                visitor_name="",
+                affiliation="",
+                purpose=safe_purpose,
+                announcement="Attention: a visitor is waiting at the front door.",
+            )
+            _maybe_fire_notification(notification)
 
         rolled_back = False
         if is_cancelled():
@@ -2037,7 +2008,6 @@ class LoomConversationEngine:
                         {"role": "assistant", "content": None, "tool_calls": notify_calls}
                     )
                     for tc in notify_calls:
-                        is_urgent = notification is not None and notification.urgent
                         ctx.messages.append(
                             {
                                 "role": "tool",
@@ -2052,13 +2022,9 @@ class LoomConversationEngine:
                                             else "household_notified"
                                         ),
                                         "mode": (
-                                            "urgent_standby"
-                                            if is_urgent
-                                            else (
-                                                "closing_after_notify"
-                                                if end_requested
-                                                else "post_notify"
-                                            )
+                                            "closing_after_notify"
+                                            if end_requested
+                                            else "post_notify"
                                         ),
                                     }
                                 ),
@@ -2156,15 +2122,13 @@ class LoomConversationEngine:
             nonlocal notified_cb_fired
             if notified_cb_fired or is_cancelled():
                 return
-            can_notify = (not ctx.notified_occupants) or (notif.urgent and not ctx.notified_urgent)
+            can_notify = not ctx.notified_occupants
             if not can_notify:
                 return
             notified_cb_fired = True
             if on_notification is not None:
                 on_notification(notif)
             ctx.notified_occupants = True
-            if notif.urgent:
-                ctx.notified_urgent = True
 
         def _rollback_all() -> None:
             ctx.messages[:] = prior_messages
@@ -2333,14 +2297,6 @@ class LoomConversationEngine:
                     call_name = tc["function"]["name"]
                     if call_name == "end_session":
                         result_payload = json.dumps({"status": "session_ending"})
-                    elif notification is not None and notification.urgent:
-                        result_payload = json.dumps(
-                            {
-                                "status": "notified",
-                                "mode": "urgent_standby",
-                                "note": "Household urgently alerted. Acknowledge briefly and calmly; do NOT make light small talk.",
-                            }
-                        )
                     else:
                         result_payload = json.dumps({"status": "notified"})
                     ctx.messages.append(

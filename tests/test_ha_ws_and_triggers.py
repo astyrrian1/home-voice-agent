@@ -1277,18 +1277,16 @@ def test_visitor_summary_push_uses_high_importance_channel_and_distinct_notify_t
                 affiliation="UPS",
                 purpose="Delivering a package",
                 announcement="UPS is at the front door.",
-                urgent=False,
             ),
         )
-        # Urgent notify_occupants push
+        # Second notify_occupants push also uses the standard Doorbell Alerts channel and _notify tag
         await ha.dispatch_visitor_summary(
             session_id="sess-push-2",
             notification=OccupantNotification(
                 visitor_name="Pat",
                 affiliation="Neighbor",
                 purpose="Reporting a water leak",
-                announcement="Neighbor at the door with an urgent issue.",
-                urgent=True,
+                announcement="Neighbor at the door with a water leak report.",
             ),
         )
         # Android REPLY action on the _notify tag must route back to the base session_id
@@ -1313,10 +1311,10 @@ def test_visitor_summary_push_uses_high_importance_channel_and_distinct_notify_t
         assert normal_data["priority"] == "high"
         assert normal_data.get("alert_once") is not True
 
-        urgent_data = posted[1][1]["data"]
-        assert urgent_data["tag"] == "doorbell_ai_sess-push-2_urgent"
-        assert urgent_data["channel"] == "Doorbell Urgent"
-        assert urgent_data.get("alert_once") is not True
+        second_data = posted[1][1]["data"]
+        assert second_data["tag"] == "doorbell_ai_sess-push-2_notify"
+        assert second_data["channel"] == "Doorbell Alerts"
+        assert second_data.get("alert_once") is not True
 
         assert owner_actions == [
             ("sess-push-1", "DOORBELL_AI_REPLY", "Tell them I am coming right down.")

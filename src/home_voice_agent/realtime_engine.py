@@ -3,8 +3,8 @@
 Connects to Loom's `/v1/realtime` WebSocket endpoint (7.5 Hz / 133.33 ms PCM
 frames, `LOOM_SERVICE_KIND_REALTIME`) for simultaneous listen+speak with instant
 `session.barge_in` cancellation, while running an optional async sidecar
-supervisor (Granite CTC + concierge tool classifier) so household notifications,
-urgent escalations, and `end_session` work without adding latency to Haru-4B's
+supervisor (Granite CTC + concierge tool classifier) so household notifications
+and `end_session` work without adding latency to Haru-4B's
 ~41.7 ms duplex audio loop.
 """
 

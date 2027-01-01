@@ -211,7 +211,6 @@ class StandalonePlatform:
                 "affiliation": notification.affiliation,
                 "purpose": notification.purpose,
                 "announcement": notification.announcement,
-                "urgent": notification.urgent,
                 "summary": notification.format_summary(),
                 "transcript_lines": list(transcript_lines or []),
             },

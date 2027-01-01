@@ -86,7 +86,6 @@ class _ActiveDoorSession:
     visitor_spoke: bool = False
     last_visitor_summary: str = ""
     owner_took_over: bool = False
-    suppress_smalltalk: bool = False
     consecutive_silence_ticks: int = 0
     cumulative_silence_seconds: float = 0.0
     porch_empty_event_sent: bool = False
@@ -1564,24 +1563,15 @@ class DoorbellOrchestrator:
         session: _ActiveDoorSession,
         notification: OccupantNotification,
     ) -> None:
-        already_dispatched = (
-            session.context.notified_urgent
-            if notification.urgent
-            else session.context.notified_occupants
-        )
         if (
-            already_dispatched
+            session.context.notified_occupants
             or self._active is not session
             or not self._can_continue_session_for_zone(session.zone)
         ):
             return
         session.context.notified_occupants = True
-        if notification.urgent:
-            session.context.notified_urgent = True
         session.last_activity_at = time.monotonic()
         session.last_visitor_summary = notification.format_summary()
-        if notification.urgent:
-            session.suppress_smalltalk = True
         if self.metrics is not None:
             self.metrics.notifications_sent_total += 1
         self.event_bus.record_session_notified(session_id=session.session_id)
@@ -1591,10 +1581,9 @@ class DoorbellOrchestrator:
             zone_id=session.zone.zone_id,
             data={
                 "tool": "notify_occupants",
-                "urgent": notification.urgent,
             },
         )
-        notif_data: dict[str, Any] = {"urgent": bool(notification.urgent)}
+        notif_data: dict[str, Any] = {}
         if notification.visitor_name:
             notif_data["visitor_name"] = notification.visitor_name
         if notification.affiliation:
@@ -1608,11 +1597,10 @@ class DoorbellOrchestrator:
             data=notif_data,
         )
         LOGGER.info(
-            "Dispatching household notification on %s (visitor=%s, purpose=%s, urgent=%s, home_count=%d)",
+            "Dispatching household notification on %s (visitor=%s, purpose=%s, home_count=%d)",
             session.session_id,
             self._format_log_text(notification.visitor_name),
             self._format_log_text(notification.purpose),
-            notification.urgent,
             self.ha.occupants_home_count,
         )
         self._spawn_bg_task(
@@ -1986,7 +1974,6 @@ class DoorbellOrchestrator:
                         session.context.notified_occupants
                         and not session.context.standby_checkin_sent
                         and not session.owner_took_over
-                        and not session.suppress_smalltalk
                         and self.settings.post_notify_checkin_seconds > 0.0
                         and self.settings.post_notify_checkin_seconds
                         < self.settings.post_notify_idle_timeout_seconds
@@ -2050,8 +2037,7 @@ class DoorbellOrchestrator:
                             f"(consecutive tick {session.consecutive_silence_ticks}; "
                             f"household_notified={str(session.context.notified_occupants).lower()}; "
                             f"standby_checkin_sent={str(session.context.standby_checkin_sent).lower()}; "
-                            f"owner_took_over={str(session.owner_took_over).lower()}; "
-                            f"urgent={str(session.suppress_smalltalk).lower()}).]"
+                            f"owner_took_over={str(session.owner_took_over).lower()}).]"
                         )
                         session.turn_task = asyncio.create_task(
                             self._execute_agent_event(

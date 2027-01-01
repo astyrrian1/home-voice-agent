@@ -142,17 +142,15 @@ def test_package_delivery_drop_and_go_prompts_and_closing_after_notify() -> None
     assert "signature" in note_lower
     assert "end_session" in note_lower
 
-    # Live vision greeting stays neutral; Step-2 / inline-KV handle drop-and-go & urgent precedence
+    # Live vision greeting stays neutral; Step-2 / inline-KV handle drop-and-go precedence
     async def _check_live_vision_and_closing() -> None:
         captured_user_prompts: list[str] = []
         captured_tool_msgs: list[dict[str, object]] = []
         captured_inline_tool_notes: list[str] = []
         scenario: dict[str, object] = {
             "step2_end": False,
-            "urgent": False,
             "inline": False,
             "inline_end": False,
-            "inline_urgent": False,
         }
 
         def _handler(req: httpx.Request) -> httpx.Response:
@@ -206,7 +204,6 @@ def test_package_delivery_drop_and_go_prompts_and_closing_after_notify() -> None
                             {
                                 "name": "notify_occupants",
                                 "purpose": "Package delivery",
-                                "urgent": bool(scenario["inline_urgent"]),
                             }
                         )
                     ]
@@ -233,7 +230,6 @@ def test_package_delivery_drop_and_go_prompts_and_closing_after_notify() -> None
                             "arguments": json.dumps(
                                 {
                                     "purpose": "Package delivery",
-                                    "urgent": bool(scenario["urgent"]),
                                 }
                             ),
                         },
@@ -313,29 +309,11 @@ def test_package_delivery_drop_and_go_prompts_and_closing_after_notify() -> None
             assert captured_tool_msgs[-1]["mode"] == "post_notify"
             assert captured_tool_msgs[-1]["note"] == catalog.post_notify_tool_note
 
-            # 4) urgent=True + end_session=True keeps urgent_standby precedence
+            # 4) preserve_inline_kv=True Step-2 modes (closing_after_notify, post_notify)
             scenario["step2_end"] = False
-            scenario["urgent"] = True
-            ctx_urgent = LoomSessionContext(session_id="pkg-urgent-1")
-            r_urgent = await engine.run_visitor_turn(
-                ctx=ctx_urgent,
-                pcm16_16k=b"",
-                generation_id=1,
-                is_cancelled=lambda: False,
-                on_tts_pcm24k=lambda _c, _g: None,
-                override_visitor_text="Emergency delivery, need help now.",
-            )
-            assert r_urgent.notification is not None
-            assert r_urgent.notification.urgent is True
-            assert r_urgent.end_session_requested is True
-            assert captured_tool_msgs[-1]["mode"] == "urgent_standby"
-
-            # 5) preserve_inline_kv=True Step-2 modes (closing_after_notify, post_notify, urgent_standby)
-            scenario["urgent"] = False
             scenario["inline"] = True
 
             scenario["inline_end"] = True
-            scenario["inline_urgent"] = False
             ctx_kv_close = LoomSessionContext(session_id="pkg-kv-close")
             r_kv_close = await engine.run_visitor_turn(
                 ctx=ctx_kv_close,
@@ -351,7 +329,6 @@ def test_package_delivery_drop_and_go_prompts_and_closing_after_notify() -> None
             assert "do not tell them to wait" in captured_inline_tool_notes[-1].lower()
 
             scenario["inline_end"] = False
-            scenario["inline_urgent"] = False
             ctx_kv_post = LoomSessionContext(session_id="pkg-kv-post")
             r_kv_post = await engine.run_visitor_turn(
                 ctx=ctx_kv_post,
@@ -365,22 +342,6 @@ def test_package_delivery_drop_and_go_prompts_and_closing_after_notify() -> None
             assert r_kv_post.end_session_requested is False
             assert "mode=post_notify" in captured_inline_tool_notes[-1]
             assert catalog.post_notify_tool_note in captured_inline_tool_notes[-1]
-
-            scenario["inline_end"] = True
-            scenario["inline_urgent"] = True
-            ctx_kv_urgent = LoomSessionContext(session_id="pkg-kv-urgent")
-            r_kv_urgent = await engine.run_visitor_turn(
-                ctx=ctx_kv_urgent,
-                pcm16_16k=b"",
-                generation_id=1,
-                is_cancelled=lambda: False,
-                on_tts_pcm24k=lambda _c, _g: None,
-                override_visitor_text="Urgent medical parcel.",
-            )
-            assert r_kv_urgent.notification is not None
-            assert r_kv_urgent.notification.urgent is True
-            assert r_kv_urgent.end_session_requested is True
-            assert "mode=urgent_standby" in captured_inline_tool_notes[-1]
         finally:
             await engine.aclose()
 
@@ -909,7 +870,7 @@ def test_post_notify_idle_speaks_time_of_day_goodbye_while_door_open_skips_it() 
     asyncio.run(_run())
 
 
-def test_standby_checkin_suppressed_after_owner_takeover_or_hostile_alert() -> None:
+def test_standby_checkin_suppressed_after_owner_takeover() -> None:
     async def _run() -> None:
         checkin_calls = 0
 
@@ -948,9 +909,8 @@ def test_standby_checkin_suppressed_after_owner_takeover_or_hostile_alert() -> N
                     + json.dumps(
                         json.dumps(
                             {
-                                "purpose": "Visitor made a threat",
-                                "announcement": "Urgent threat reported at the front door.",
-                                "urgent": True,
+                                "purpose": "Visitor at door",
+                                "announcement": "Visitor at the front door.",
                             }
                         )
                     )
@@ -1028,17 +988,7 @@ def test_standby_checkin_suppressed_after_owner_takeover_or_hostile_alert() -> N
         )
         orch._cached_greeting_pcm24k = b"\x01\x00" * 480
         try:
-            # 1. Hostile/urgent notification suppresses proactive small talk
-            assert await orch.handle_button_press(event_id="ring-sup-1") is True
-            orch.mark_greeting_playback_finished_for_test()
-            assert orch._active is not None
-            gen2 = orch._active.barge_in.begin_assistant_turn(echo_active=False)
-            await orch._execute_turn(orch._active, b"", gen2, override_text="Threat statement.")
-            await asyncio.sleep(0.22)
-            assert checkin_calls == 0
-            await orch.stop_active_session(reason="done1")
-
-            # 2. Owner takeover via written reply also suppresses proactive small talk
+            # Owner takeover via written reply suppresses proactive small talk
             assert await orch.handle_button_press(event_id="ring-sup-2") is True
             sid2 = orch.active_session_id
             assert sid2 is not None

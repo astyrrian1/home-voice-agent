@@ -712,7 +712,6 @@ def test_orchestrator_emits_audited_lifecycle_events() -> None:
                 affiliation="Courier",
                 purpose="Signature delivery",
                 announcement="Alex from Courier needs a signature.",
-                urgent=True,
             ),
         )
         owner_gen = session.barge_in.begin_assistant_turn(echo_active=False)
@@ -737,7 +736,6 @@ def test_orchestrator_emits_audited_lifecycle_events() -> None:
             ev for ev in bus.recent_events(limit=50) if ev.event_type == "notification_dispatched"
         )
         assert notif_ev.data == {
-            "urgent": True,
             "visitor_name": "Alex",
             "affiliation": "Courier",
             "purpose": "Signature delivery",

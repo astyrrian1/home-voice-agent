@@ -95,7 +95,6 @@ class OccupantNotification:
     affiliation: str
     purpose: str
     announcement: str
-    urgent: bool = False
 
     def format_summary(self) -> str:
         who_parts = [p for p in (self.visitor_name, self.affiliation) if p]
@@ -409,12 +408,6 @@ def _parse_inline_kwargs(arg_src: str) -> dict[str, str]:
         r'["\']?(\w+)["\']?\s*[:=]\s*(["\'])(.*?)\2', normalized_quotes, re.DOTALL
     ):
         out.setdefault(m.group(1).strip(), m.group(3).strip())
-    for m in re.finditer(
-        r'["\']?(urgent)["\']?\s*[:=]\s*(true|false|1|0)\b',
-        normalized_quotes,
-        re.IGNORECASE,
-    ):
-        out.setdefault(m.group(1).lower(), m.group(2).lower())
     return out
 
 
@@ -440,13 +433,11 @@ def _build_notification_from_kwargs(
         else:
             who = "A visitor"
         announcement = f"{who} is at the front door: {actual_purpose.rstrip('.')}."
-    urgent_raw = kwargs.get("urgent", "").strip().lower()
     return OccupantNotification(
         visitor_name=visitor_name,
         affiliation=affiliation,
         purpose=actual_purpose,
         announcement=announcement,
-        urgent=urgent_raw in {"true", "1"},
     )
 
 
