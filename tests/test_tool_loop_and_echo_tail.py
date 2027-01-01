@@ -471,3 +471,20 @@ def test_round11_no_got_it_parrot_fuzzy_greeting_echo_guard_and_legacy_wav_remov
             assert resp.status_code == 404
 
     asyncio.run(_check_wav_removed())
+
+
+def test_bare_tool_names_stripped_and_folks_inside_claim_detected() -> None:
+    cleaned, notif, end_req = extract_inline_tool_calls("Got it, thank you. stay_silent")
+    assert cleaned == "Got it, thank you."
+    assert notif is None
+    assert end_req is False
+
+    assert (
+        detect_verbal_notification_claim(
+            "Got it, thank you. I'll let the folks inside know right away."
+        )
+        is True
+    )
+    assert detect_verbal_notification_claim("I'm letting someone inside know you're here.") is True
+    assert detect_verbal_notification_claim("I'll let someone know right away.") is True
+    assert detect_verbal_notification_claim("I'll let someone inside.") is False

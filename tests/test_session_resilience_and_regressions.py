@@ -665,7 +665,10 @@ def test_tool_call_with_null_content_speaks_confirmation_and_short_reply_uses_si
         assert res.notification is not None
         assert res.notification.visitor_name == "Alex"
         assert res.assistant_reply != ""
-        assert len(tts_calls) == 1
+        assert tts_calls == [
+            "Thanks Alex,",
+            "I have let the household know about your FedEx delivery.",
+        ]
         assert len(pcm_chunks) >= 1
         await engine.aclose()
 

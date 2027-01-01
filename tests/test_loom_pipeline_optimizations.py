@@ -28,7 +28,7 @@ class _AsyncChunkStream(httpx.AsyncByteStream):
 
 
 def test_extract_ready_clause_splits_first_sentence_early_and_blocks_tool_leaks() -> None:
-    # First clause flushes early at sentence/semicolon boundary (>= 14 chars)
+    # First clause flushes early at sentence-terminal boundary (>= 5 chars, allowing "Got it."/"Sure!")
     clause, rem = extract_ready_clause(
         "The household has been notified; I hope you enjoy the afternoon.",
         is_first_clause=True,
@@ -36,30 +36,54 @@ def test_extract_ready_clause_splits_first_sentence_early_and_blocks_tool_leaks(
     assert clause == "The household has been notified;"
     assert rem == "I hope you enjoy the afternoon."
 
-    # Single short question stays unsplit (no comma break)
+    # Comma at >= 12 chars flushes early for fast TTFA; shorter comma (<12) stays held
     clause2, rem2 = extract_ready_clause(
         "Hello there, how can I help you today?",
         is_first_clause=True,
     )
-    assert clause2 is None
-    assert rem2 == "Hello there, how can I help you today?"
+    assert clause2 == "Hello there,"
+    assert rem2 == "how can I help you today?"
+    assert extract_ready_clause("Well, hello there", is_first_clause=True) == (
+        None,
+        "Well, hello there",
+    )
 
-    # Inline JSON tool markers are never flushed as spoken clauses
+    # Inline JSON tool markers and notify_occupants are never flushed as spoken clauses
     clause3, _ = extract_ready_clause(
         '{"tool_name":"notify_occupants","parameters":{"purpose":"Parcel."}} Next text.',
         is_first_clause=True,
     )
     assert clause3 is None
+    assert extract_ready_clause("Sure! notify_occupants now.", is_first_clause=True) == (
+        None,
+        "Sure! notify_occupants now.",
+    )
+    assert extract_ready_clause("Sure! {pending", is_first_clause=True) == (
+        None,
+        "Sure! {pending",
+    )
+    assert extract_ready_clause("Sure! pending}", is_first_clause=True) == (
+        None,
+        "Sure! pending}",
+    )
 
-    # Short opening sentence (<28 chars) must advance to the second sentence boundary instead of stalling
+    # Short sentence-terminal openings flush immediately
     clause4, rem4 = extract_ready_clause(
         "Got it. I have notified the household about your parcel. Please leave it by the door.",
         is_first_clause=True,
     )
-    assert clause4 == "Got it. I have notified the household about your parcel."
-    assert rem4 == "Please leave it by the door."
+    assert clause4 == "Got it."
+    assert rem4 == "I have notified the household about your parcel. Please leave it by the door."
+    assert extract_ready_clause("Sure! I'll let them know.", is_first_clause=True) == (
+        "Sure!",
+        "I'll let them know.",
+    )
+    assert extract_ready_clause("Howdy! How can I help?", is_first_clause=True) == (
+        "Howdy!",
+        "How can I help?",
+    )
 
-    # First clause splits early on comma/em-dash once prefix reaches first_clause_min_chars (>=28)
+    # First clause splits early on comma/em-dash once prefix reaches >= 12 chars
     clause5, rem5 = extract_ready_clause(
         "I have let the household know, and someone should be right out.",
         is_first_clause=True,
@@ -74,7 +98,7 @@ def test_extract_ready_clause_splits_first_sentence_early_and_blocks_tool_leaks(
     assert clause6 == "I'm the automated concierge—"
     assert rem6 == "how can I help you today?"
 
-    # Long unpunctuated first clause (>=48 chars) splits cleanly at a natural phrase boundary
+    # Long unpunctuated first clause (>=28 chars soft cap) splits cleanly at a natural phrase boundary
     clause7, rem7 = extract_ready_clause(
         "I'm afraid I can only notify the household if you have a specific reason for stopping by.",
         is_first_clause=True,
@@ -86,20 +110,28 @@ def test_extract_ready_clause_splits_first_sentence_early_and_blocks_tool_leaks(
         "I understand, but I must ask if there is anything I can help you with regarding a delivery.",
         is_first_clause=True,
     )
-    assert clause8 == "I understand, but I must ask"
-    assert rem8 == "if there is anything I can help you with regarding a delivery."
+    assert clause8 == "I understand,"
+    assert rem8 == "but I must ask if there is anything I can help you with regarding a delivery."
 
-    # Hard fallback (>=76 chars with no punctuation or conjunction) still splits on a word boundary
+    # Soft cap at 28 chars triggers phrase-boundary split without waiting for 42 chars
+    soft_clause, soft_rem = extract_ready_clause(
+        "I will go let them know that you arrived",
+        is_first_clause=True,
+    )
+    assert soft_clause == "I will go let them know"
+    assert soft_rem == "that you arrived"
+
+    # Hard fallback (>=52 chars with no punctuation or conjunction) splits on a word boundary
     clause9, rem9 = extract_ready_clause(
-        "Please wait outside on the front steps near the porch light while someone checks",
+        "Please wait outside on the front steps near the porch",
         is_first_clause=True,
     )
     assert clause9 is not None
-    assert len(clause9) >= 14
+    assert len(clause9) >= 12
     assert not clause9.endswith(" ")
     assert rem9 != ""
 
-    # Short natural openings (14-27 chars) now flush immediately on sentence boundary
+    # Short natural openings flush immediately on sentence boundary
     assert extract_ready_clause("Good morning, Alex. How can I help?", is_first_clause=True) == (
         "Good morning, Alex.",
         "How can I help?",
@@ -108,18 +140,16 @@ def test_extract_ready_clause_splits_first_sentence_early_and_blocks_tool_leaks(
         "I'm the house manager.",
         "Welcome!",
     )
-    # Tiny openings (<14 chars) still hold until a second sentence finishes
-    assert extract_ready_clause("Got it. I'll let them know right away. Next.", is_first_clause=True) == (
-        "Got it. I'll let them know right away.",
-        "Next.",
+    assert extract_ready_clause(
+        "Got it. I'll let them know right away. Next.", is_first_clause=True
+    ) == (
+        "Got it.",
+        "I'll let them know right away. Next.",
     )
-    # Normal unpunctuated sentence (<76 chars) does not orphan a trailing single word
-    assert (
-        extract_ready_clause(
-            "I have let the household know you are here testing the system.",
-            is_first_clause=True,
-        )
-        == (None, "I have let the household know you are here testing the system.")
+    # Short unpunctuated phrase under soft cap stays buffered
+    assert extract_ready_clause("Please wait right here", is_first_clause=True) == (
+        None,
+        "Please wait right here",
     )
 
 
@@ -190,9 +220,7 @@ def test_midstream_completed_inline_json_tool_streams_reply_immediately_and_reco
             "Please wait a moment.",
         ]
         for part in parts:
-            yield (
-                f"data: {json.dumps({'choices': [{'delta': {'content': part}}]})}\n\n"
-            ).encode()
+            yield (f"data: {json.dumps({'choices': [{'delta': {'content': part}}]})}\n\n").encode()
             await asyncio.sleep(0.01)
         stream_done = True
         yield b"data: [DONE]\n\n"
@@ -238,7 +266,7 @@ def test_midstream_completed_inline_json_tool_streams_reply_immediately_and_reco
         assert res.notification is not None
         assert tts_inputs
         assert all("notify_occupants" not in s and "{" not in s for s in tts_inputs)
-        assert tts_inputs[0] == "I see. A package delivery."
+        assert tts_inputs[0] == "I see."
         # Prefix-cache mode (no X-Loom-Checkpoint): keep raw assistant turn verbatim for KV hit
         # while ctx.notified_occupants prevents duplicate notifications and res.assistant_reply is clean.
         assert ctx.notified_occupants is True
@@ -881,9 +909,7 @@ def test_tier2_review_regression_guards() -> None:
     )
 
     # 1. Balanced Pythonic stripper on nested parens and escaped quotes
-    nested_call = (
-        'Got it, thank you. notify_occupants(purpose="Pipe burst (garage)")'
-    )
+    nested_call = 'Got it, thank you. notify_occupants(purpose="Pipe burst (garage)")'
     for fn in (extract_inline_tool_calls, extract_completed_inline_tool_prefix):
         stripped, notif, end_req = fn(nested_call)
         assert stripped.strip() == "Got it, thank you."
@@ -891,9 +917,7 @@ def test_tier2_review_regression_guards() -> None:
         assert notif.purpose == "Pipe burst (garage)"
         assert end_req is False
 
-    quoted_call = (
-        'notify_occupants(purpose="Said \\"hello\\" (side gate)") One moment.'
-    )
+    quoted_call = 'notify_occupants(purpose="Said \\"hello\\" (side gate)") One moment.'
     q_stripped, q_notif, q_end = extract_inline_tool_calls(quoted_call)
     assert q_stripped == "One moment."
     assert q_notif is not None
@@ -941,9 +965,7 @@ def test_tier2_review_regression_guards() -> None:
                 b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"notify_occupants","arguments":"{\\"purpose\\":\\"Parcel delivery\\"}"}}]}}]}\n\n'
                 b"data: [DONE]\n\n"
             )
-            return httpx.Response(
-                200, headers={"content-type": "text/event-stream"}, content=sse1
-            )
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse1)
         raise AssertionError(f"Unexpected URL: {req.url}")
 
     async def _run_native_preamble() -> None:
@@ -1007,9 +1029,7 @@ def test_tier2_review_regression_guards() -> None:
                 b'data: {"choices":[{"delta":{"content":"Sure, happy to help."}}]}\n\n'
                 b"data: [DONE]\n\n"
             )
-            return httpx.Response(
-                200, headers={"content-type": "text/event-stream"}, content=sse3
-            )
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse3)
         raise AssertionError(f"Unexpected URL: {req.url}")
 
     async def _run_barge_step2() -> None:

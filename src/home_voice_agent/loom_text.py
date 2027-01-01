@@ -20,7 +20,7 @@ _CONTROL_TOKEN_RE = re.compile(
 )
 _ALNUM_RE = re.compile(r"[A-Za-z0-9]")
 _CLAUSE_SPLIT_RE = re.compile(r"(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bDr)(?<!\bSt)([.!?]+\s+)")
-_FIRST_CLAUSE_SPLIT_RE = re.compile(r"(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bDr)(?<!\bSt)([.!?;—]+\s+)")
+_FIRST_CLAUSE_SPLIT_RE = re.compile(r"(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bDr)(?<!\bSt)([.!?]+\s+)")
 _PHRASE_BOUNDARY_RE = re.compile(
     r"\s+(?:if|because|unless|until|when|while|although|though|before|after|regarding|and|but|or|so|that)\s+",
     re.IGNORECASE,
@@ -60,16 +60,16 @@ _VERBAL_NOTIFY_CLAIM_RE = re.compile(
     r"(?:going\s+to\s+)?"
     r"(?:"
     r"(?:notifying|notified|notify|alerting|alerted|alert|letting|let)\s+"
-    r"(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?)"
-    r"|(?:letting|let)\s+(?:them|everyone(?:\s+inside)?)\s+know"
-    r"|(?:notifying|notified|notify|alerting|alerted|alert)\s+(?:them|everyone(?:\s+inside)?)"
+    r"(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?|folks(?:\s+inside)?|people(?:\s+inside)?|family(?:\s+inside)?)"
+    r"|(?:letting|let)\s+(?:them|everyone(?:\s+inside)?|someone(?:\s+inside)?)\s+know"
+    r"|(?:notifying|notified|notify|alerting|alerted|alert)\s+(?:them|everyone(?:\s+inside)?|someone(?:\s+inside)?)"
     r")"
     r"|\blet\s+me\s+(?:notify|alert)\s+"
-    r"(?:them|everyone(?:\s+inside)?|(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?))"
+    r"(?:them|everyone(?:\s+inside)?|someone(?:\s+inside)?|(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?|folks(?:\s+inside)?|people(?:\s+inside)?|family(?:\s+inside)?))"
     r"|\blet\s+me\s+let\s+"
-    r"(?:them|everyone(?:\s+inside)?|(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?))\s+know"
+    r"(?:them|everyone(?:\s+inside)?|someone(?:\s+inside)?|(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?|folks(?:\s+inside)?|people(?:\s+inside)?|family(?:\s+inside)?))\s+know"
     r"|(?:^|[.,!?;—]\s+)(?:alerting|notifying)\s+"
-    r"(?:them|everyone(?:\s+inside)?|(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?))\s+"
+    r"(?:them|everyone(?:\s+inside)?|someone(?:\s+inside)?|(?:the\s+)?(?:occupants?|residents?|household|homeowners?|owners?|folks(?:\s+inside)?|people(?:\s+inside)?|family(?:\s+inside)?))\s+"
     r"(?:now|right\s+away|immediately)"
     r")\b",
     re.IGNORECASE,
@@ -310,7 +310,10 @@ def trim_audio_for_llm_pcm16_16k(
     if bucket_samples > 0:
         active_len = last_active - first_active
         trimmed_len = trim_end - trim_start
-        if trimmed_len > bucket_samples and active_len <= ((trimmed_len - 1) // bucket_samples) * bucket_samples:
+        if (
+            trimmed_len > bucket_samples
+            and active_len <= ((trimmed_len - 1) // bucket_samples) * bucket_samples
+        ):
             target_len = ((trimmed_len - 1) // bucket_samples) * bucket_samples
             if target_len >= min_samples:
                 excess = trimmed_len - target_len
@@ -834,8 +837,14 @@ def extract_inline_tool_calls(
     end_requested = end_requested or py_end
     if notification is not None or end_requested:
         stripped = stripped.replace("```", " ")
+    stripped = _BARE_TOOL_NAME_RE.sub(" ", stripped)
     stripped = " ".join(_strip_control_tokens(stripped).split()).strip()
     return stripped, notification, end_requested
+
+
+def has_inline_tool_marker(text: str) -> bool:
+    """Return True if text contains braces or any inline tool-call marker."""
+    return "{" in text or "}" in text or any(m in text for m in _INLINE_TOOL_MARKERS)
 
 
 def detect_verbal_notification_claim(reply_text: str) -> bool:
@@ -850,9 +859,10 @@ def extract_ready_clause(
     *,
     is_first_clause: bool = False,
     min_split_chars: int = 85,
-    first_clause_min_chars: int = 14,
-    first_clause_soft_max_chars: int = 42,
-    first_clause_hard_max_chars: int = 76,
+    first_clause_min_chars: int = 5,
+    first_clause_comma_min_chars: int = 12,
+    first_clause_soft_max_chars: int = 28,
+    first_clause_hard_max_chars: int = 52,
 ) -> tuple[str | None, str]:
     """Pop a complete sentence/clause early for TTS overlap while blocking inline tool leaks."""
     if "{" in buffer or "}" in buffer or any(m in buffer for m in _INLINE_TOOL_MARKERS):
@@ -869,6 +879,7 @@ def extract_ready_clause(
                 is_first_clause=is_first_clause,
                 min_split_chars=min_split_chars,
                 first_clause_min_chars=first_clause_min_chars,
+                first_clause_comma_min_chars=first_clause_comma_min_chars,
                 first_clause_soft_max_chars=first_clause_soft_max_chars,
                 first_clause_hard_max_chars=first_clause_hard_max_chars,
             )
@@ -884,16 +895,15 @@ def extract_ready_clause(
             remainder = buffer[end_idx:]
             if clause and len(clause) >= first_clause_min_chars:
                 return clause, remainder
+        comma_min = max(first_clause_min_chars, first_clause_comma_min_chars)
         best_split: int | None = None
         for punct in (", ", "; ", " — ", "—"):
-            search_from = max(0, first_clause_min_chars - len(punct))
+            search_from = max(0, comma_min - len(punct))
             idx = buffer.find(punct, search_from)
             if idx != -1:
                 split_at = idx + len(punct)
                 candidate = buffer[:split_at].strip()
-                if len(candidate) >= first_clause_min_chars and (
-                    best_split is None or split_at < best_split
-                ):
+                if len(candidate) >= comma_min and (best_split is None or split_at < best_split):
                     best_split = split_at
         if best_split is not None:
             return buffer[:best_split].strip(), buffer[best_split:].lstrip()
@@ -901,13 +911,15 @@ def extract_ready_clause(
             for phrase_match in _PHRASE_BOUNDARY_RE.finditer(buffer):
                 split_at = phrase_match.start()
                 candidate = buffer[:split_at].strip()
-                if len(candidate) >= first_clause_min_chars:
+                if len(candidate) >= comma_min:
                     return candidate, buffer[split_at:].lstrip()
-        if len(buffer) >= first_clause_hard_max_chars:
-            space_idx = buffer.rfind(" ", first_clause_min_chars, len(buffer) - 1)
+        if len(buffer) >= first_clause_hard_max_chars and not buffer.rstrip().endswith(
+            (".", "!", "?")
+        ):
+            space_idx = buffer.rfind(" ", comma_min, len(buffer) - 1)
             if space_idx != -1:
                 candidate = buffer[:space_idx].strip()
-                if len(candidate) >= first_clause_min_chars:
+                if len(candidate) >= comma_min:
                     return candidate, buffer[space_idx:].lstrip()
         return None, buffer
 
@@ -1006,12 +1018,8 @@ def resolve_tts_tone_routing(
     if not cue:
         return base_voice, base_atempo
 
-    norm_voices = {
-        str(k).strip().lower(): v for k, v in tone_voices.items() if str(k).strip()
-    }
-    norm_atempo = {
-        str(k).strip().lower(): v for k, v in tone_atempo.items() if str(k).strip()
-    }
+    norm_voices = {str(k).strip().lower(): v for k, v in tone_voices.items() if str(k).strip()}
+    norm_atempo = {str(k).strip().lower(): v for k, v in tone_atempo.items() if str(k).strip()}
 
     voice = base_voice
     if norm_voices:
