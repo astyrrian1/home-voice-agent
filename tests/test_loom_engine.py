@@ -344,6 +344,7 @@ def test_loom_model_overrides_and_vision_disabled() -> None:
         cfg = Settings(
             passive_mode=True,
             loom_llm_model="custom-text-llm",
+            loom_llm_temperature=0.0,
             loom_stt_model="custom-stt-model",
             loom_tts_model="kokoro-82m",
             loom_vision_enabled=False,
@@ -372,6 +373,7 @@ def test_loom_model_overrides_and_vision_disabled() -> None:
             on_tts_pcm24k=lambda _chunk, _gen: None,
         )
         assert seen_chat_payloads[1]["model"] == "custom-text-llm"
+        assert seen_chat_payloads[1]["temperature"] == 0.0
         assert "image_url" not in json.dumps(seen_chat_payloads[1]["messages"])
 
         text, _elapsed = await engine.transcribe_pcm16_16k(b"\x01\x00" * 1600)

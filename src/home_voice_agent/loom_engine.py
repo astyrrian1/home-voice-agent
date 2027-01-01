@@ -1725,7 +1725,7 @@ class LoomConversationEngine:
             "model": self._effective_llm_model(ctx),
             "messages": ctx.messages,
             "tools": CONCIERGE_TOOLS,
-            "temperature": 0.3,
+            "temperature": self.settings.loom_llm_temperature,
             "max_completion_tokens": 140,
             "stream": True,
             "stream_options": {"include_usage": True},
