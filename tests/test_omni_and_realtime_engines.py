@@ -56,6 +56,8 @@ def test_loom_omni_engine_hybrid_vs_native_modes() -> None:
         "modalities": ["text", "audio"],
         "audio": {"format": "pcm16", "sample_rate": 24000},
     }
+    assert native.build_omni_followup_extras(already_notified=True) == {"tool_choice": "none"}
+    assert native.build_omni_followup_extras(already_notified=False) == {}
 
 
 def test_realtime_frame_builders_and_parser() -> None:

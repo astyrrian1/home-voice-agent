@@ -96,6 +96,17 @@ class LoomOmniEngine(LoomConversationEngine):
             "audio": {"format": "pcm16", "sample_rate": 24000},
         }
 
+    def build_omni_followup_extras(self, *, already_notified: bool) -> dict[str, Any]:
+        """Disable tool chaining on turn 2 after notify_occupants so Qwen3-Omni speaks.
+
+        Empirical Path 2C finding: with tools still enabled on turn 2 after
+        `notify_occupants`, Qwen3-Omni chained `notify_occupants -> end_session`
+        with empty `content=""` instead of speaking to the visitor.
+        """
+        if already_notified:
+            return {"tool_choice": "none"}
+        return {}
+
     async def run_visitor_turn(
         self,
         *,
