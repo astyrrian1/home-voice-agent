@@ -8,7 +8,7 @@ Zero cloud AI SDKs, zero external speech APIs, and zero lock/alarm/access-contro
 
 ## Highlights
 
-- **Swappable Local Inference (`loom`, `openai_compat`, `rocm`):** Primary production path runs **AMD HRX Loom** (`granite-speech-5.0-470m-turboctc`, `gemma-4-E4B-it` with KV-cache checkpoints, and `Kokoro-82M` / `Qwen3-TTS`). Or set `INFERENCE_BACKEND=openai_compat` with `STT_URL` / `LLM_URL` / `TTS_URL` to run against any OpenAI-compatible local servers (Ollama, vLLM, llama.cpp, Speaches, Kokoro-FastAPI) without a Loom lockfile. Fails closed (`/readyz` HTTP `503`) unless the active inference backend and native AEC worker are live.
+- **Swappable Local Inference (`loom`, `loom_omni`, `loom_realtime`, `openai_compat`, `rocm`):** Primary production path runs **AMD HRX Loom** (`granite-speech-5.0-470m-turboctc`, `gemma-4-E4B-it` with `gemma4a` audio + vision + KV-cache checkpoints, and `Qwen3-TTS-12Hz-1.7B` / optional `Kokoro-82M`). Select a full preset via `STACK_PROFILE`, or set `INFERENCE_BACKEND=openai_compat` with `STT_URL` / `LLM_URL` / `TTS_URL` to run against any OpenAI-compatible local servers (Ollama, vLLM, llama.cpp, Speaches, Kokoro-FastAPI) without a Loom lockfile. Fails closed (`/readyz` HTTP `503`) unless the active inference backend and native AEC worker are live.
 - **Full-Duplex WebRTC Audio & Barge-In:** Outbound local-LAN WebRTC (`/api/webrtc` `PCMU/8000` speaker `#backchannel=1` + on-demand WebRTC Opus or in-process `PyAV` mic decode—zero `ffmpeg` subprocesses and zero reverse HTTP pulls). Paired with a 10 ms C++17 WebRTC AudioProcessing worker (AEC + high-pass filter + noise suppression + stateful 45-tap polyphase `2/3` anti-alias decimator) and local CPU Silero VAD v5 wind gating so visitors can interrupt mid-sentence without echo loops.
 - **Unified Agent-Orchestrated Loop:** One multimodal tool-calling loop handles visitor speech, 6 s silence heartbeats, porch-empty events, and owner quick-actions via externalized prompts in [`prompts/`](prompts/). The agent decides dynamically when to speak, call `notify_occupants`, call `end_session`, or call `stay_silent` (which rolls back the KV checkpoint cleanly with zero context bloat).
 - **Decoupled Home Automation, Media Transport & OpenAPI 3.1 Ingress:** Every external dependency is a setting of your choosing (`INFERENCE_BACKEND`, `HOME_PLATFORM`, `MEDIA_TRANSPORT`, `FRIGATE_MQTT_HOST`, `ONVIF_ENABLED`). Run with **Home Assistant + `go2rtc` + Frigate**, or completely **standalone** (`HOME_PLATFORM=standalone`, `MEDIA_TRANSPORT=rtsp_direct` or `null`, `FRIGATE_MQTT_HOST=""`, `INFERENCE_BACKEND=openai_compat`) using [`zones.standalone.example.yaml`](zones.standalone.example.yaml) and the OpenAPI `/v1/events/*` HTTP API (`/docs`, `/openapi.json`).
@@ -19,7 +19,8 @@ Swap any external integration independently via environment variables or `$VOICE
 
 | Subsystem | Setting | Options | Notes |
 | --- | --- | --- | --- |
-| **Inference** | `INFERENCE_BACKEND` | `loom` \| `openai_compat` \| `rocm` | `openai_compat` targets any OpenAI-compatible `STT_URL` / `LLM_URL` / `TTS_URL`. |
+| **Stack profile** | `STACK_PROFILE` | `loom-gemma4-audio` \| `loom-gemma4-cascaded` \| `loom-qwen3-omni-hybrid` \| `loom-qwen3-omni-native` \| `loom-haru4b-duplex` \| `rocm-reference` \| `openai-compat` | Selects a curated preset under [`stacks/`](stacks/). |
+| **Inference** | `INFERENCE_BACKEND` | `loom` \| `loom_omni` \| `loom_realtime` \| `openai_compat` \| `rocm` | `openai_compat` targets any OpenAI-compatible `STT_URL` / `LLM_URL` / `TTS_URL`. |
 | **Home platform** | `HOME_PLATFORM` | `homeassistant` \| `standalone` \| `webhook` | `standalone`/`webhook` track door/enable state in memory and optionally POST JSON to `WEBHOOK_URL`. |
 | **Media transport** | `MEDIA_TRANSPORT` | `go2rtc` \| `rtsp_direct` \| `null` | `rtsp_direct` uses direct PyAV `AUDIO_INPUT_URL`, HTTP(S) `SNAPSHOT_URL`, and optional WAV POST `MEDIA_TALK_WEBHOOK_URL`. Can also be set per zone in `zones.yaml`. |
 | **Event ingress** | `FRIGATE_MQTT_HOST` | host or `""` | Leave empty to disable Frigate MQTT and drive events via `POST /v1/events/*`. |
@@ -29,15 +30,15 @@ Swap any external integration independently via environment variables or `$VOICE
 
 ## Measured Turn-by-Turn Latency (AMD Strix Halo `gfx1151`)
 
-| Stage | Measured Time | Engine |
-|---|---:|---|
-| End-of-speech VAD commit | `320 ms` | `END_SILENCE_MS=320` + Silero VAD v5 |
-| Speech-to-Text (STT) | `24–28 ms` | `granite-speech-5.0-470m-turboctc` (Loom) |
-| LLM Time-to-First-Token | `39–57 ms` | `gemma-4-E4B-it` (Loom warm KV cache) |
-| First-clause TTS | `~85–130 ms` | `Kokoro-82M` packed BF16 (`31–34× RT`) |
-| **Total `first_audio` (post-VAD)** | **`~260–390 ms`** | Early punctuation & conjunction clause splitting |
+Verified live on a unified single-KFD `loom-serve` instance (`maximum_queue_count=1`, `20`-clip clean + `+3 dB` noisy doorbell corpus with `porch_800x600.jpg` vision prefill and live tool calling, post-PR #1 `1d07e6f`):
 
-See [`docs/benchmarks/tts-and-turn-by-turn-qwen3-vs-kokoro.md`](docs/benchmarks/tts-and-turn-by-turn-qwen3-vs-kokoro.md) for the full 4-way (`Kokoro-82M` vs. `Qwen3-TTS-0.6B` × HRX Loom vs. PyTorch ROCm) turn-by-turn benchmark and [`docs/benchmarks/e2e-loom-vs-legacy-power-modes.md`](docs/benchmarks/e2e-loom-vs-legacy-power-modes.md) for the 55 W / 85 W / 120 W power-mode study.
+| Stack Profile | Accuracy (Clean / Noisy) | E2E TTFA p50 (excl. VAD) | E2E TTFA p50 (`+470 ms` VAD) | Clean Notify p50 | STT p50 | Round-Trip WER | Notes |
+| --- | :---: | ---: | ---: | ---: | ---: | :---: | --- |
+| **`loom-gemma4-audio`** *(prod default)* | `10/10 N, 9/9 E` (both) · `0` leaks | **`492.9 ms`** (`538.0` clean / **`469.4`** noisy) | **`962.9 ms`** (`939.4` noisy) | **`731.2 ms`** | `18.8–23.1 ms` *(async)* | **`0.0308`** | Native `gemma4a` audio + vision, non-blocking Granite audit, tool-call TTS flush (`4.2–4.8× RT` Qwen3-TTS-1.7B) |
+| **`loom-gemma4-cascaded`** | `10/10 N, 9/9 E` (both) · `0` leaks | **`464.6 ms`** (`450.4` clean / **`453.4`** noisy) | **`920.4 ms`** clean | `806.9 ms` | `18.5 ms` *(serial)* | **`0.0000`** | Tightest clean-speech consistency (`DRIFT_STEER 2/2`, `0` fallback claims) |
+| *Reference: `Kokoro-82M` (`END_SILENCE_MS=320`)* | — | *`~260–390 ms` post-VAD* | *`~580–710 ms`* | — | *`24–28 ms`* | — | Ultra-fast non-expressive BF16 TTS (`31–34× RT`, `39–57 ms` warm KV TTFT) |
+
+See [`docs/benchmarks/tts-and-turn-by-turn-qwen3-vs-kokoro.md`](docs/benchmarks/tts-and-turn-by-turn-qwen3-vs-kokoro.md) for the historical 4-way (`Kokoro-82M` vs. `Qwen3-TTS-0.6B` × HRX Loom vs. PyTorch ROCm) benchmark, [`docs/benchmarks/e2e-loom-vs-legacy-power-modes.md`](docs/benchmarks/e2e-loom-vs-legacy-power-modes.md) for the 55 W / 85 W / 120 W power-mode study, and [`docs/next-generation-speech-roadmap.md`](docs/next-generation-speech-roadmap.md) for `Qwen3-Omni` and `Haru-4B` status.
 
 ---
 
