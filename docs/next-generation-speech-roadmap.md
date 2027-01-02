@@ -18,16 +18,17 @@ This document captures the measured baseline of `home-voice-agent` on **AMD Stri
 | **Unified memory budget** | Up to `~96 GiB` VRAM / `128 GB` unified RAM | Shared between GPU, CPU, OS, and KV/audio buffers |
 | **Loom SDK & runtime flags** | `hrx-loom 0.3.1.dev0` | `--pool_backing=fixed`, tuned `completion_spin_ns` (`2000000` on `:13320`, `1000000` on `:13321`), `--workers=8` |
 
-### 1.2 Live `home-voice-agent` Baseline (Post-Loop-6 + Phase 1 Native Audio)
+### 1.2 Live `home-voice-agent` Baseline (Unified Topology, Post-PR #1 `1d07e6f`)
 
-| Stage | Model / Configuration | Key Measured Metrics |
+| Stage / Stack | Model / Configuration | Key Measured Metrics |
 | :--- | :--- | :--- |
-| **STT (sentinel & audit)** | `ibm-granite/granite-speech-5.0-470m-turboctc` | **`12.8–13.4 ms` median** in live E2E (`WER=0.11–0.12` on noisy porch clips; `22.8–28 ms` / `1.4%` WER on studio corpus) |
-| **Audio Encoder (`gemma4a`)** | 305M USM Conformer (`Q8_0` tiled planar, `311.6 MiB`, `30ee043`) | **`8.183 ms`** 6-rep warm HAL `5 s` (`0 B` priv mem / `0` spills; **`3.79×` faster** than ROCm `b1328` warm `31.0 ms`) |
-| **VLM** | `google/gemma-4-E4B-it` (`Q4_K_M` + `mmproj-F16` + `gemma4a` + `AtomicChat` `Q8_0` drafter, `draft_depth=3`) | **`124.91 tok/s`** solo burst, **`69.45 tok/s`** concurrent `img+aud_5s` decode under live TTS (**`2.05×` faster** than ROCm `b1328` `33.87 tok/s`), **`422.4 ms`** concurrent uncached TTFT (`2.25×` vs ROCm), **`78.39 ms`** warm turn TTFT, `40/40` Suite 4 (`notify`, `end`, `urgent_tp`, `0` FP, `0` leaks) |
-| **TTS (expressive)** | `Qwen/Qwen3-TTS-12Hz-1.7B` (`base-q4-c16-p4`, `fd0fb3b` / `main` `e6af3cc`: Q4 Talker + FP16 Code2Wav + Q4 Predictor 5L) | **`76.6 ms`** first chunk (`94.0 ms` conc), **`4.17–4.35× RT`** conc (`5.32–5.52×` solo), **`+85.3 ms` min margin**, `clip=0`, `0.0000` canon WER, `0.0319` real WER, **`-756.2 MiB`** vs `base-q8` |
+| **STT (sentinel & audit)** | `ibm-granite/granite-speech-5.0-470m-turboctc` | **`18.5–23.1 ms` p50** in unified live E2E (non-blocking background audit on `loom-gemma4-audio`; `1.4%` WER on studio corpus) |
+| **Audio Encoder (`gemma4a`)** | 305M USM Conformer (`Q8_0` tiled planar, `311.6 MiB`) | **`8.183 ms`** 6-rep warm HAL `5 s` (`0 B` priv mem / `0` spills); **`74.9 ms`** vs `146.1 ms` (`1.95×` faster) HTTP 5s audio prompt eval vs `llamacpp-rocm/b1424` |
+| **VLM** | `google/gemma-4-E4B-it` (`Q4_K_M` + `mmproj-F16` + `gemma4a` + `AtomicChat` `Q8_0` drafter, `draft_depth=3`) | **`98.28 tok/s`** isolated decode vs `57.07 tok/s` undrafted `llamacpp-rocm/b1424` (**`1.72×`**; `b1424` `-md` aborts with `GGML_ASSERT`), **`201.1 ms`** vs `232.7 ms` vision `800×600` (**`1.16×`**), `102.2 ms` audio-native / `72.4 ms` cascaded live TTFT |
+| **TTS (expressive)** | `Qwen/Qwen3-TTS-12Hz-1.7B` (`base-q4-c16-p4`) | **`4.2–4.8× RT`** in live unified E2E (`5.32–5.52×` solo), `clip=0`, **`0.0000` cascaded / `0.0308` audio-native** round-trip WER |
 | **TTS (ultra-fast)** | `Kokoro-82M` (`kokoro-tts-loom` `snake` packed BF16) | **`66.4 ms`** TTFA, **`83.9 ms`** total, **`55.3–58.3× RT`** |
-| **End-to-end live concierge** | Complete doorbell pipeline (`audio_vad` vs `no_audio`) | **`262.18 / 732.17 ms`** p50 excl./incl. `470 ms` silence (`465.38 / 935.38 ms` p95), **`551.55 ms`** notify, **`+35.56 ms`** audio overhead vs `no_audio` (`226.62 / 696.62 ms`), **`6/6` notify, `2/2` barge-in, `16/16` non-empty** |
+| **End-to-end (`loom-gemma4-audio`, prod)** | Unified single-KFD (`n=20` clean+noisy, PR #1 `1d07e6f`) | **`492.9 ms` p50** excl. VAD (**`962.9 ms`** incl. `470 ms` VAD; `538.0` clean / **`469.4` noisy**), **`731.2 ms`** clean notify (`-239.0 ms`), **`1,219.8 ms`** clean total turn, **`10/10 N, 9/9 E`** (both), `0` leaks, **`0.0308` RT WER** |
+| **End-to-end (`loom-gemma4-cascaded`)** | Unified single-KFD (`n=20` clean+noisy, PR #1 `1d07e6f`) | **`464.6 ms` p50** excl. VAD (`450.4` clean / `453.4` noisy; `920.4 ms` clean incl. VAD), **`10/10 N, 9/9 E`** (both), `0` leaks, `DRIFT_STEER 2/2`, **`0.0000` RT WER** |
 
 *(Note: For controlled cross-runtime historical comparisons including `Kokoro-82M` vs. `Qwen3-TTS-0.6B` and `55 W / 85 W / 120 W` power-mode sweeps, see [`benchmarks/tts-and-turn-by-turn-qwen3-vs-kokoro.md`](benchmarks/tts-and-turn-by-turn-qwen3-vs-kokoro.md) and [`benchmarks/e2e-loom-vs-legacy-power-modes.md`](benchmarks/e2e-loom-vs-legacy-power-modes.md).)*
 
@@ -56,10 +57,10 @@ With STT down to `~23–28 ms`, warm-KV VLM TTFT at `39–57 ms`, and first-chun
 2. **Cross-server LPDDR5X (`228 GB/s`) memory-bus contention:**
    - Even with abundant unified RAM and GPU compute, separate concurrent Loom servers compete directly for the same `228 GB/s` LPDDR5X bus.
    - During overlapping clause-2+ generation on short doorbell burst turns, concurrent `Qwen3-TTS-12Hz-1.7B` (`base-q8`) streaming slows `gemma-4-E4B-it` decode from **`98.7–99.2 tok/s` isolated down to `35–42 tok/s`** (`~2.4–2.8×` drop); in the controlled sustained 93-token prose ABBA test ([`benchmarks/qwen3-tts-q4-vs-q8.md`](benchmarks/qwen3-tts-q4-vs-q8.md)), `gemma-4-E4B-it` drops from **`49.14 tok/s` isolated to `22.14 tok/s` (`base-q8`)** and recovers only to **`24.97 tok/s` (`base-q4`)**, showing Code2Wav F32, Code Predictor Q8, and GFX queue scheduling dominate the remaining contention.
-3. **Full-duplex overlap, backchanneling & serving ABI gaps:**
-   - `loom-serve` currently exposes `recognition`, `speech` v2, and `text` (with `image_url` media plans), but lacks:
-     - Native **`input_audio` content parts** inside the `text` service ABI v1 (so raw visitor audio cannot be fused directly alongside vision frames and warm KV checkpoints).
-     - A bidirectional WebSocket **`realtime` / `duplex` service ABI** (preventing continuous frame-synchronous listening, natural backchanneling, and zero-VAD turn-taking inside a single model loop).
+3. **Next-gen model & TTS first-block gaps (serving ABIs are now implemented):**
+   - `loom-serve` now supports both **`input_audio`** (Gemma-4-E4B native audio) and bidirectional WebSocket **`/v1/realtime`** (`haru-4b-rt`).
+   - With non-blocking Granite STT overlap and tool-call boundary TTS flushing now landed (PR #1 `1d07e6f`), **`~75–80%` of remaining post-VAD E2E TTFA (`~350–380 ms`) is Qwen3-TTS first-block synthesis/streaming + first-clause wait**.
+   - **Haru-4B** still takes **`4.82 s`** for serial 173-token prompt prefill and needs cleaner spoken prosody; **Qwen3-Omni-30B-A3B** still emits empty Turn-2 replies (`fallback_reply_count=23`), over-notifies on ambient/name-only audio, and has not yet wired Stage-4 Talker/Code2Wav audio output into HTTP.
 
 ---
 
@@ -159,6 +160,6 @@ Run as parallel, independently gated sibling lanes once Phases 0–1 stabilize:
 
 | Lane | Target Model | Status | Engineering Reuse | Strategic Deliverable | Key Promotion Gates |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Path 2A** (Indoor / Mobile S2S) | **`higurashi-ai/Haru-4B`** | **In progress** *(dedicated thread, `:13329`)* | `unsloth-Qwen3.5-4B-loom` hybrid DeltaNet backbone + VibeVoice causal ConvNet + 1-step MeanFlow MLP | Drives a bidirectional WebSocket **`realtime` / `duplex` ABI RFC** for `ROCm/hrx-system` | `≤ 20 ms/frame` sustained, natural barge-in & backchanneling without VAD wall, audio quality MOS parity vs. `Qwen3-TTS` |
+| **Path 2A** (Indoor / Mobile S2S) | **`higurashi-ai/Haru-4B`** | **Experimental (Phase C.2 verified)** | `unsloth-Qwen3.5-4B-loom` hybrid DeltaNet + VibeVoice causal ConvNet + 1-step MeanFlow MLP + structured async sidecar | **`64.9 ms`** post-speech TTFA, **`0.19–0.24 ms`** barge-in (`max_abs=0.0`), `44.19 ms` step / `46.27 ms` RTT (`2.88× RT`), `SIGTERM rc=0`, `17/17` codec GPU parity PASS, `15/20` spoke; async sidecar **`10/10 N, 9/9 E`** (`484.9 ms` p50) | Batched prompt prefill (`4,822 ms → <200 ms`), beat baseline `43.58 ms` WS RTT, cleaner prosody/MOS vs. `Qwen3-TTS` |
 | **Path 2B** (Unified Full-Duplex Doorbell) | **`openbmb/MiniCPM-o-4_5`** | **Not started** | Official `openbmb/MiniCPM-o-4_5-gguf` oracle (`Qwen3-8B` + `SigLIP2` + `Whisper-medium` + `CosyVoice2`) | Single-model end-to-end vision + audio + speech doorbell candidate | `≥ 30 tok/s` sustained, `0` leaks, `9/9` notify / `6/6` end / `3/3` barge-in, noisy outdoor WER/echo resilience vs. Phase 1 |
-| **Path 2C** (128 GB Flagship Half-Duplex Omni) | **`Qwen/Qwen3-Omni-30B-A3B-Instruct`** | **In progress** *(dedicated thread, `:13327`)* | `qwen3-tts-loom` (`e6af3cc`) + `gemma4-e4b-audio-loom` (`30ee043`) + `qwen3moe` starter (`3.3B` active MoE) | Highest-reasoning half-duplex outdoor omni leveraging `96–128 GB` unified RAM | `≥ 65 tok/s` Thinker decode, strict tool/privacy parity, p95 E2E competitive with Phase 1 under outdoor noise |
+| **Path 2C** (128 GB Flagship Half-Duplex Omni) | **`Qwen/Qwen3-Omni-30B-A3B-Instruct`** | **Experimental (not prod-ready)** | `qwen3-tts-loom` + `gemma4-e4b-audio-loom` + `qwen3moe` (`3.3B` active MoE) | Isolated Thinker: **`94.5 tok/s` decode, `3,400 tok/s` pf2k** (`compact` preset); E2E hybrid: `0` 404s / `0/10` empty clean replies, **but** `2,208.8 ms` clean TTFA, `8/10 N, 6/9 E`, `NAME_ONLY FAIL`, `2/3 NS FP`, `23` Turn-2 fallbacks; HTTP audio-out not wired (`has_audio_out=False`) | Fix Turn-2 empty text & over-notify precision, wire Stage-4 Talker/Code2Wav HTTP streaming, match Phase 1 latency & accuracy |
