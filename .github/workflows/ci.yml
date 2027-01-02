@@ -24,6 +24,7 @@ jobs:
             g++ \
             git \
             libwebrtc-audio-processing-dev \
+            make \
             nlohmann-json3-dev \
             pkg-config
           rm -rf /var/lib/apt/lists/*
