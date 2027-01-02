@@ -273,6 +273,13 @@ class Settings(BaseSettings):
     loom_omni_audio_output_enabled: bool = Field(
         default=False, validation_alias="LOOM_OMNI_AUDIO_OUTPUT_ENABLED"
     )
+    loom_omni_voice: str = Field(default="chelsie", validation_alias="LOOM_OMNI_VOICE")
+    loom_omni_tap_mode: Literal["off", "optional", "required"] = Field(
+        default="optional", validation_alias="LOOM_OMNI_TAP_MODE"
+    )
+    loom_omni_suppress_on_tool_call: bool = Field(
+        default=True, validation_alias="LOOM_OMNI_SUPPRESS_ON_TOOL_CALL"
+    )
     loom_realtime_url: str = Field(
         default="ws://127.0.0.1:13329/v1/realtime", validation_alias="LOOM_REALTIME_URL"
     )

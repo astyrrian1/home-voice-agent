@@ -11,9 +11,12 @@ import pytest
 from home_voice_agent.loom_engine import LoomConversationEngine, LoomSessionContext
 from home_voice_agent.loom_lock import load_loom_lock
 from home_voice_agent.loom_text import OccupantNotification
+from home_voice_agent.main import create_app
 from home_voice_agent.metrics import AgentMetrics
 from home_voice_agent.omni_engine import (
     LoomOmniEngine,
+    OmniAudioStreamDecoder,
+    OmniTranscriptDeduplicator,
     adapt_omni_system_prompt,
     build_omni_empty_reply_fallback,
     decode_audio_delta_pcm24k,
@@ -37,13 +40,102 @@ from home_voice_agent.realtime_engine import (
 from home_voice_agent.settings import DEFAULT_LOCK_PATH, Settings
 
 
-def test_decode_audio_delta_pcm24k_handles_valid_empty_and_malformed() -> None:
+def test_decode_audio_delta_pcm24k_handles_valid_empty_and_malformed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     raw_pcm = b"\x01\x02\x03\x04"
     encoded = base64.b64encode(raw_pcm).decode("ascii")
     assert decode_audio_delta_pcm24k({"audio": {"data": encoded}}) == raw_pcm
     assert decode_audio_delta_pcm24k({}) == b""
     assert decode_audio_delta_pcm24k({"audio": {"data": ""}}) == b""
+    assert decode_audio_delta_pcm24k({"audio": {"data": "   "}}) == b""
     assert decode_audio_delta_pcm24k({"audio": "not-a-dict"}) == b""
+    # validate=True must reject embedded non-base64 characters rather than silently stripping them.
+    with caplog.at_level("WARNING", logger="home_voice_agent.omni_engine"):
+        assert decode_audio_delta_pcm24k({"audio": {"data": "AA!A"}}) == b""
+        assert decode_audio_delta_pcm24k({"audio": {"data": "AA AA"}}) == b""
+        assert decode_audio_delta_pcm24k({"audio": {"data": "not-valid-base64!!!"}}) == b""
+    assert any("malformed base64" in rec.message for rec in caplog.records)
+
+
+def test_omni_audio_stream_decoder_odd_byte_carry_and_eof() -> None:
+    # Two chunks split on an odd byte join cleanly at EOF.
+    dec = OmniAudioStreamDecoder()
+    assert dec.feed_delta({"audio": {"data": base64.b64encode(b"\x01\x02\x03").decode()}}) == (
+        b"\x01\x02"
+    )
+    # Malformed chunk in between must not clobber the carried byte.
+    assert dec.feed_delta({"audio": {"data": "AA!A"}}) == b""
+    assert dec.feed_delta({"audio": {"data": base64.b64encode(b"\x04\x05\x06").decode()}}) == (
+        b"\x03\x04\x05\x06"
+    )
+    dec.finish()
+
+    # Dangling odd byte at EOF raises exact ValueError message.
+    bad = OmniAudioStreamDecoder()
+    assert bad.feed_delta({"audio": {"data": base64.b64encode(b"\x0a\x0b\x0c").decode()}}) == (
+        b"\x0a\x0b"
+    )
+    with pytest.raises(ValueError, match=r"^truncated odd-byte PCM16 stream$"):
+        bad.finish()
+
+
+@pytest.mark.parametrize(
+    ("deltas", "expected"),
+    [
+        # content-only
+        ([{"content": "Hello "}, {"content": "world."}], "Hello world."),
+        # transcript-only
+        (
+            [
+                {"audio": {"transcript": "Hello "}},
+                {"audio": {"transcript": "world."}},
+            ],
+            "Hello world.",
+        ),
+        # content-then-transcript (chunked + summary)
+        (
+            [
+                {"content": "Hello "},
+                {"content": "world."},
+                {"audio": {"transcript": "Hello world."}},
+            ],
+            "Hello world.",
+        ),
+        # transcript-then-content
+        (
+            [
+                {"audio": {"transcript": "Hello world."}},
+                {"content": "Hello "},
+                {"content": "world."},
+            ],
+            "Hello world.",
+        ),
+        # both in same delta
+        (
+            [{"content": "Same text.", "audio": {"transcript": "Same text."}}],
+            "Same text.",
+        ),
+        # whitespace-only content must not lock out transcript
+        (
+            [{"content": "   "}, {"audio": {"transcript": "Spoken."}}, {"content": "Spoken."}],
+            "Spoken.",
+        ),
+        # interior whitespace preserved once channel is locked
+        (
+            [{"content": "Hi"}, {"content": " "}, {"content": "there"}],
+            "Hi there",
+        ),
+    ],
+)
+def test_omni_transcript_deduplicator_all_orderings(
+    deltas: list[dict[str, Any]],
+    expected: str,
+) -> None:
+    dedup = OmniTranscriptDeduplicator()
+    out = "".join(dedup.feed_delta(d) for d in deltas)
+    assert out == expected
+    assert dedup.text() == expected
 
 
 def test_loom_omni_engine_hybrid_vs_native_modes() -> None:
@@ -67,18 +159,31 @@ def test_loom_omni_engine_hybrid_vs_native_modes() -> None:
         passive_mode=True,
         stack_profile="loom-qwen3-omni-native",
     )
+    assert native_cfg.loom_omni_url == "http://127.0.0.1:13305"
+    assert native_cfg.loom_omni_model == "qwen3-omni-thinker"
+    assert native_cfg.loom_omni_voice == "chelsie"
+    assert native_cfg.loom_omni_tap_mode == "optional"
     native = LoomOmniEngine(settings=native_cfg, lock=lock, metrics=metrics)
     assert native.native_audio_output_enabled is True
     assert native.needs_vocoder_cushion is False
-    assert native.llm_model_id == "Qwen/Qwen3-Omni-30B-A3B-Instruct"
-    assert native.build_omni_chat_extras() == {
+    assert native.llm_model_id == "qwen3-omni-thinker"
+    assert native.omni_voice == "chelsie"
+    assert native.tap_mode == "optional"
+    assert native.suppress_on_tool_call is True
+    expected_extras = {
         "modalities": ["text", "audio"],
-        "audio": {"format": "pcm16", "sample_rate": 24000},
+        "audio": {
+            "format": "pcm16",
+            "sample_rate": 24000,
+            "voice": "chelsie",
+            "suppress_on_tool_call": True,
+            "tap_mode": "optional",
+        },
     }
+    assert native.build_omni_chat_extras() == expected_extras
     assert native._extra_llm_body() == {
         "chat_template_kwargs": {"enable_thinking": False},
-        "modalities": ["text", "audio"],
-        "audio": {"format": "pcm16", "sample_rate": 24000},
+        **expected_extras,
     }
     followup = native.build_omni_followup_extras(already_notified=True)
     assert "next_action" in followup
@@ -681,3 +786,745 @@ def test_sidecar_unclosed_think_and_non_dict_choice_fail_safe() -> None:
     res = asyncio.run(_run())
     assert res.notify is False
     assert res.end_session is False
+
+
+@pytest.mark.parametrize("tap_mode", ["off", "optional", "required"])
+def test_loom_omni_native_tap_modes_headers_and_strategy_b_turn2(
+    tap_mode: str,
+) -> None:
+    captured_requests: list[tuple[dict[str, Any], dict[str, str]]] = []
+    tts_calls: list[dict[str, Any]] = []
+    native_pcm = b"\x01\x02\x03\x04\x05\x06"
+    native_b64 = base64.b64encode(native_pcm).decode("ascii")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/chat/completions":
+            body = json.loads(request.content.decode("utf-8"))
+            hdrs = {k.lower(): v for k, v in request.headers.items()}
+            captured_requests.append((body, hdrs))
+            if len(captured_requests) == 1:
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/event-stream"},
+                    content=_sse_bytes(
+                        [
+                            {
+                                "choices": [
+                                    {
+                                        "delta": {
+                                            "tool_calls": [
+                                                {
+                                                    "index": 0,
+                                                    "id": "call_notify",
+                                                    "function": {
+                                                        "name": "notify_occupants",
+                                                        "arguments": '{"purpose":"delivery"}',
+                                                    },
+                                                }
+                                            ]
+                                        }
+                                    }
+                                ]
+                            }
+                        ]
+                    ),
+                )
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=_sse_bytes(
+                    [
+                        {
+                            "choices": [
+                                {
+                                    "delta": {
+                                        "audio": {
+                                            "data": native_b64,
+                                            "transcript": "I have let the household know.",
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                ),
+            )
+        if request.url.path == "/v1/audio/speech":
+            tts_calls.append(json.loads(request.content.decode("utf-8")))
+            return httpx.Response(200, content=b"\x99\x00" * 100)
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    lock = load_loom_lock(DEFAULT_LOCK_PATH)
+    metrics = AgentMetrics(passive_mode=True)
+    cfg = Settings(
+        passive_mode=True,
+        stack_profile="loom-qwen3-omni-native",
+        loom_omni_voice="ethan",
+        loom_omni_tap_mode=tap_mode,  # type: ignore[arg-type]
+        loom_omni_suppress_on_tool_call=True,
+    )
+    engine = LoomOmniEngine(
+        settings=cfg,
+        lock=lock,
+        metrics=metrics,
+        http_transport=httpx.MockTransport(handler),
+    )
+    ctx = LoomSessionContext(
+        session_id="omni-native-sess",
+        door_state="closed",
+        loom_checkpoint="ckpt-abc",
+    )
+    pcm_chunks: list[bytes] = []
+    result = asyncio.run(
+        engine.run_visitor_turn(
+            ctx=ctx,
+            pcm16_16k=b"\x00\x00" * 1600,
+            generation_id=1,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda chunk, _gen: pcm_chunks.append(chunk),
+            override_visitor_text="Package delivery at the front door.",
+        )
+    )
+
+    assert len(captured_requests) == 2
+    for req_body, req_hdrs in captured_requests:
+        assert req_body["model"] == "qwen3-omni-thinker"
+        assert req_body["modalities"] == ["text", "audio"]
+        assert req_body["audio"] == {
+            "format": "pcm16",
+            "sample_rate": 24000,
+            "voice": "ethan",
+            "suppress_on_tool_call": True,
+            "tap_mode": tap_mode,
+        }
+        if tap_mode == "off":
+            assert req_hdrs.get("x-loom-session") == "omni-native-sess"
+            assert req_hdrs.get("x-loom-checkpoint") == "ckpt-abc"
+        else:
+            assert "x-loom-session" not in req_hdrs
+            assert "x-loom-checkpoint" not in req_hdrs
+
+    assert tts_calls == []
+    assert b"".join(pcm_chunks) == native_pcm
+    assert result.assistant_reply == "I have let the household know."
+
+
+@pytest.mark.parametrize(
+    ("events", "expected_reply"),
+    [
+        # content-only
+        (
+            [
+                {"choices": [{"delta": {"content": "Hello there. "}}]},
+                {
+                    "choices": [
+                        {
+                            "delta": {
+                                "content": "How can I help?",
+                                "audio": {"data": base64.b64encode(b"\x01\x02\x03\x04").decode()},
+                            }
+                        }
+                    ]
+                },
+            ],
+            "Hello there. How can I help?",
+        ),
+        # transcript-only
+        (
+            [
+                {"choices": [{"delta": {"audio": {"transcript": "Hello there. "}}}]},
+                {
+                    "choices": [
+                        {
+                            "delta": {
+                                "audio": {
+                                    "transcript": "How can I help?",
+                                    "data": base64.b64encode(b"\x01\x02\x03\x04").decode(),
+                                }
+                            }
+                        }
+                    ]
+                },
+            ],
+            "Hello there. How can I help?",
+        ),
+        # content-then-transcript
+        (
+            [
+                {"choices": [{"delta": {"content": "Hello there. How can I help?"}}]},
+                {
+                    "choices": [
+                        {
+                            "delta": {
+                                "audio": {
+                                    "transcript": "Hello there. How can I help?",
+                                    "data": base64.b64encode(b"\x01\x02\x03\x04").decode(),
+                                }
+                            }
+                        }
+                    ]
+                },
+            ],
+            "Hello there. How can I help?",
+        ),
+        # transcript-then-content
+        (
+            [
+                {
+                    "choices": [
+                        {
+                            "delta": {
+                                "audio": {
+                                    "transcript": "Hello there. How can I help?",
+                                    "data": base64.b64encode(b"\x01\x02\x03\x04").decode(),
+                                }
+                            }
+                        }
+                    ]
+                },
+                {"choices": [{"delta": {"content": "Hello there. How can I help?"}}]},
+            ],
+            "Hello there. How can I help?",
+        ),
+    ],
+)
+def test_loom_omni_native_sse_dedup_orderings_and_live_tts_suppression(
+    events: list[dict[str, Any]],
+    expected_reply: str,
+) -> None:
+    tts_calls: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/chat/completions":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=_sse_bytes(events),
+            )
+        if request.url.path == "/v1/audio/speech":
+            tts_calls.append(json.loads(request.content.decode("utf-8")))
+            return httpx.Response(200, content=b"\x00\x00" * 50)
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    lock = load_loom_lock(DEFAULT_LOCK_PATH)
+    cfg = Settings(passive_mode=True, stack_profile="loom-qwen3-omni-native")
+    engine = LoomOmniEngine(
+        settings=cfg,
+        lock=lock,
+        metrics=AgentMetrics(passive_mode=True),
+        http_transport=httpx.MockTransport(handler),
+    )
+    pcm_chunks: list[bytes] = []
+    result = asyncio.run(
+        engine.run_visitor_turn(
+            ctx=LoomSessionContext(session_id="dedup-test", door_state="closed"),
+            pcm16_16k=b"\x00\x00" * 1600,
+            generation_id=1,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda chunk, _gen: pcm_chunks.append(chunk),
+            override_visitor_text="Hi there.",
+        )
+    )
+    assert result.assistant_reply == expected_reply
+    assert b"".join(pcm_chunks) == b"\x01\x02\x03\x04"
+    assert tts_calls == []
+
+
+def test_loom_omni_native_odd_byte_carry_and_eof_error() -> None:
+    lock = load_loom_lock(DEFAULT_LOCK_PATH)
+    cfg = Settings(passive_mode=True, stack_profile="loom-qwen3-omni-native")
+
+    # Split 4-byte PCM across odd chunks (3 bytes + 1 byte) -> succeeds cleanly.
+    def split_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/chat/completions":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=_sse_bytes(
+                    [
+                        {
+                            "choices": [
+                                {
+                                    "delta": {
+                                        "content": "Hi.",
+                                        "audio": {
+                                            "data": base64.b64encode(b"\x10\x20\x30").decode()
+                                        },
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "choices": [
+                                {
+                                    "delta": {
+                                        "audio": {"data": base64.b64encode(b"\x40").decode()},
+                                    }
+                                }
+                            ]
+                        },
+                    ]
+                ),
+            )
+        raise AssertionError(f"Unexpected TTS call: {request.url}")
+
+    ok_engine = LoomOmniEngine(
+        settings=cfg,
+        lock=lock,
+        metrics=AgentMetrics(passive_mode=True),
+        http_transport=httpx.MockTransport(split_handler),
+    )
+    chunks: list[bytes] = []
+    res = asyncio.run(
+        ok_engine.run_visitor_turn(
+            ctx=LoomSessionContext(session_id="odd-ok", door_state="closed"),
+            pcm16_16k=b"\x00\x00" * 1600,
+            generation_id=1,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda c, _g: chunks.append(c),
+            override_visitor_text="Hello",
+        )
+    )
+    assert res.assistant_reply == "Hi."
+    assert chunks == [b"\x10\x20", b"\x30\x40"]
+
+    # Truncated odd-byte PCM at EOF raises ValueError("truncated odd-byte PCM16 stream").
+    def trunc_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/chat/completions":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=_sse_bytes(
+                    [
+                        {
+                            "choices": [
+                                {
+                                    "delta": {
+                                        "content": "Hi.",
+                                        "audio": {
+                                            "data": base64.b64encode(b"\x10\x20\x30").decode()
+                                        },
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                ),
+            )
+        raise AssertionError(f"Unexpected TTS call: {request.url}")
+
+    bad_engine = LoomOmniEngine(
+        settings=cfg,
+        lock=lock,
+        metrics=AgentMetrics(passive_mode=True),
+        http_transport=httpx.MockTransport(trunc_handler),
+    )
+    with pytest.raises(ValueError, match=r"^truncated odd-byte PCM16 stream$"):
+        asyncio.run(
+            bad_engine.run_visitor_turn(
+                ctx=LoomSessionContext(session_id="odd-bad", door_state="closed"),
+                pcm16_16k=b"\x00\x00" * 1600,
+                generation_id=1,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _c, _g: None,
+                override_visitor_text="Hello",
+            )
+        )
+
+
+def test_loom_omni_native_post_eof_external_tts_fallback_rules() -> None:
+    lock = load_loom_lock(DEFAULT_LOCK_PATH)
+    cfg = Settings(passive_mode=True, stack_profile="loom-qwen3-omni-native")
+
+    # 1. Text-only, no native audio, no tool calls -> single post-EOF external TTS call.
+    tts_inputs: list[str] = []
+
+    def text_only_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/chat/completions":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=_sse_bytes(
+                    [
+                        {"choices": [{"delta": {"content": "Hello there! "}}]},
+                        {"choices": [{"delta": {"content": "How can I help you today?"}}]},
+                    ]
+                ),
+            )
+        if request.url.path == "/v1/audio/speech":
+            body = json.loads(request.content.decode("utf-8"))
+            tts_inputs.append(body["input"])
+            return httpx.Response(200, content=b"\x05\x00" * 80)
+        raise AssertionError(f"Unexpected URL: {request.url}")
+
+    engine = LoomOmniEngine(
+        settings=cfg,
+        lock=lock,
+        metrics=AgentMetrics(passive_mode=True),
+        http_transport=httpx.MockTransport(text_only_handler),
+    )
+    pcm: list[bytes] = []
+    res = asyncio.run(
+        engine.run_visitor_turn(
+            ctx=LoomSessionContext(session_id="fb-text-only", door_state="closed"),
+            pcm16_16k=b"\x00\x00" * 1600,
+            generation_id=1,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda c, _g: pcm.append(c),
+            override_visitor_text="Hi there",
+        )
+    )
+    assert res.assistant_reply == "Hello there! How can I help you today?"
+    assert tts_inputs == ["Hello there! How can I help you today?"]
+    assert pcm
+
+    # 2. Step 1 has text + tool call (no audio) -> NO external TTS on Step 1;
+    #    Step 2 has text-only (no audio, no tools) -> ONE external TTS call for Step 2 only.
+    step_calls = 0
+    step_tts_inputs: list[str] = []
+
+    def tool_then_text_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal step_calls
+        if request.url.path == "/v1/chat/completions":
+            step_calls += 1
+            if step_calls == 1:
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/event-stream"},
+                    content=_sse_bytes(
+                        [
+                            {
+                                "choices": [
+                                    {
+                                        "delta": {
+                                            "content": "One moment. ",
+                                            "tool_calls": [
+                                                {
+                                                    "index": 0,
+                                                    "id": "call_1",
+                                                    "function": {
+                                                        "name": "notify_occupants",
+                                                        "arguments": '{"purpose":"delivery"}',
+                                                    },
+                                                }
+                                            ],
+                                        }
+                                    }
+                                ]
+                            }
+                        ]
+                    ),
+                )
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=_sse_bytes(
+                    [{"choices": [{"delta": {"content": "I have let the household know."}}]}]
+                ),
+            )
+        if request.url.path == "/v1/audio/speech":
+            body = json.loads(request.content.decode("utf-8"))
+            step_tts_inputs.append(body["input"])
+            return httpx.Response(200, content=b"\x07\x00" * 80)
+        raise AssertionError(f"Unexpected URL: {request.url}")
+
+    engine2 = LoomOmniEngine(
+        settings=cfg,
+        lock=lock,
+        metrics=AgentMetrics(passive_mode=True),
+        http_transport=httpx.MockTransport(tool_then_text_handler),
+    )
+    asyncio.run(
+        engine2.run_visitor_turn(
+            ctx=LoomSessionContext(session_id="fb-step2", door_state="closed"),
+            pcm16_16k=b"\x00\x00" * 1600,
+            generation_id=1,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda _c, _g: None,
+            override_visitor_text="Delivery for you",
+        )
+    )
+    assert step_calls == 2
+    assert step_tts_inputs == ["I have let the household know."]
+
+    # 3. Greeting turn with native audio suppresses external TTS; text-only falls back post-EOF.
+    greeting_tts: list[str] = []
+
+    def greeting_native_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/chat/completions":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=_sse_bytes(
+                    [
+                        {
+                            "choices": [
+                                {
+                                    "delta": {
+                                        "content": "Welcome! ",
+                                        "audio": {
+                                            "data": base64.b64encode(b"\x01\x02\x03\x04").decode()
+                                        },
+                                    }
+                                }
+                            ]
+                        },
+                        {"choices": [{"delta": {"content": "How can I help?"}}]},
+                    ]
+                ),
+            )
+        if request.url.path == "/v1/audio/speech":
+            greeting_tts.append(json.loads(request.content.decode("utf-8"))["input"])
+            return httpx.Response(200, content=b"\x02\x00" * 40)
+        raise AssertionError(f"Unexpected URL: {request.url}")
+
+    gr_engine = LoomOmniEngine(
+        settings=cfg,
+        lock=lock,
+        metrics=AgentMetrics(passive_mode=True),
+        http_transport=httpx.MockTransport(greeting_native_handler),
+    )
+    gr_pcm: list[bytes] = []
+    gr_res = asyncio.run(
+        gr_engine.run_live_vision_greeting(
+            ctx=LoomSessionContext(session_id="fb-greet", door_state="closed"),
+            snapshot_jpeg=None,
+            generation_id=1,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda c, _g: gr_pcm.append(c),
+        )
+    )
+    assert gr_res.assistant_reply == "Welcome! How can I help?"
+    assert greeting_tts == []
+    assert b"".join(gr_pcm) == b"\x01\x02\x03\x04"
+
+    # 4. Sanitized-empty (think-only) text with no audio and no tools -> NO external TTS.
+    empty_tts: list[str] = []
+
+    def think_only_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/chat/completions":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=_sse_bytes([{"choices": [{"delta": {"content": "<think>hmm</think>"}}]}]),
+            )
+        if request.url.path == "/v1/audio/speech":
+            empty_tts.append(json.loads(request.content.decode("utf-8"))["input"])
+            return httpx.Response(200, content=b"\x02\x00" * 40)
+        raise AssertionError(f"Unexpected URL: {request.url}")
+
+    empty_engine = LoomOmniEngine(
+        settings=cfg,
+        lock=lock,
+        metrics=AgentMetrics(passive_mode=True),
+        http_transport=httpx.MockTransport(think_only_handler),
+    )
+    asyncio.run(
+        empty_engine.run_visitor_turn(
+            ctx=LoomSessionContext(session_id="fb-empty", door_state="closed"),
+            pcm16_16k=b"\x00\x00" * 1600,
+            generation_id=1,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda _c, _g: None,
+            override_visitor_text="Hi",
+        )
+    )
+    assert empty_tts == []
+
+
+@pytest.mark.parametrize(
+    (
+        "audio_output",
+        "tap_mode",
+        "status_coupled",
+        "models_coupled",
+        "speech_up",
+        "expected_http",
+        "expected_fallback_ready",
+        "expected_source",
+    ),
+    [
+        # /v1/status preferred over /v1/models; fallback speech up
+        (
+            True,
+            "required",
+            {"speech_ready": True, "tap_ready": True, "ready": True, "voices": ["chelsie"]},
+            {"speech_ready": False, "tap_ready": False, "ready": False},
+            True,
+            200,
+            True,
+            "status",
+        ),
+        # tap_mode=required succeeds even if external fallback speech is down
+        (
+            True,
+            "required",
+            {"speech_ready": True, "tap_ready": True, "ready": True},
+            None,
+            False,
+            200,
+            False,
+            "status",
+        ),
+        # /v1/status missing -> falls back to /v1/models coupled_audio
+        (
+            True,
+            "required",
+            None,
+            {"speech_ready": True, "tap_ready": True, "ready": True, "voices": [{"name": "ethan"}]},
+            True,
+            200,
+            True,
+            "models",
+        ),
+        # tap_mode=required fails closed when tap_ready=False
+        (
+            True,
+            "required",
+            {"speech_ready": True, "tap_ready": False, "ready": False},
+            None,
+            True,
+            503,
+            None,
+            None,
+        ),
+        # tap_mode=required fails closed when coupled_audio missing
+        (True, "required", None, None, True, 503, None, None),
+        # tap_mode=optional passes when speech_ready=True even if tap_ready=False
+        (
+            True,
+            "optional",
+            {"speech_ready": True, "tap_ready": False, "ready": False},
+            None,
+            False,
+            200,
+            False,
+            "status",
+        ),
+        # tap_mode=optional passes via fallback when speech_ready=False and speech_base UP
+        (
+            True,
+            "optional",
+            {"speech_ready": False, "tap_ready": False, "ready": False},
+            None,
+            True,
+            200,
+            True,
+            "status",
+        ),
+        # tap_mode=optional fails closed when both speech_ready=False and speech_base DOWN
+        (
+            True,
+            "optional",
+            {"speech_ready": False, "tap_ready": False, "ready": False},
+            None,
+            False,
+            503,
+            None,
+            None,
+        ),
+        # tap_mode=off passes when speech_ready=True
+        (
+            True,
+            "off",
+            {"speech_ready": True, "tap_ready": False, "ready": False},
+            None,
+            True,
+            200,
+            True,
+            "status",
+        ),
+        # hybrid mode still requires speech_base/v1/models
+        (False, "optional", None, None, False, 503, None, None),
+        (False, "optional", None, None, True, 200, True, None),
+    ],
+)
+def test_readyz_probes_coupled_audio_and_fallback_speech(
+    audio_output: bool,
+    tap_mode: str,
+    status_coupled: dict[str, Any] | None,
+    models_coupled: dict[str, Any] | None,
+    speech_up: bool,
+    expected_http: int,
+    expected_fallback_ready: bool | None,
+    expected_source: str | None,
+) -> None:
+    import sys
+    from pathlib import Path
+
+    dev_worker = Path(__file__).resolve().parents[1] / "scripts" / "dev_aec_worker.py"
+    seen_paths: list[tuple[int | None, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_paths.append((request.url.port, request.url.path))
+        if request.url.port == 13305 and request.url.path == "/v1/models":
+            entry: dict[str, Any] = {"id": "qwen3-omni-thinker"}
+            if models_coupled is not None:
+                entry["loom"] = {"coupled_audio": models_coupled}
+            return httpx.Response(200, json={"object": "list", "data": [entry]})
+        if request.url.port == 13305 and request.url.path == "/v1/status":
+            if status_coupled is None:
+                return httpx.Response(404, text="not found")
+            return httpx.Response(
+                200,
+                json={
+                    "models": [
+                        {
+                            "id": "qwen3-omni-thinker",
+                            "loom": {"coupled_audio": status_coupled},
+                        }
+                    ]
+                },
+            )
+        if request.url.port == 13320 and request.url.path == "/v1/models":
+            if not speech_up:
+                return httpx.Response(503, text="speech down")
+            return httpx.Response(
+                200,
+                json={
+                    "object": "list",
+                    "data": [{"id": "Qwen/Qwen3-TTS-12Hz-1.7B"}],
+                },
+            )
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    async def _run() -> None:
+        cfg = Settings(
+            passive_mode=True,
+            inference_backend="loom_omni",
+            loom_omni_url="http://127.0.0.1:13305",
+            loom_speech_url="http://127.0.0.1:13320",
+            loom_omni_model="qwen3-omni-thinker",
+            loom_omni_audio_output_enabled=audio_output,
+            loom_omni_tap_mode=tap_mode,  # type: ignore[arg-type]
+            aec_worker_command=f"{sys.executable} {dev_worker} --engine native_webrtc_apm --stream-delay-ms {{stream_delay_ms}}",
+            aec_require_native_engine=True,
+        )
+        app = create_app(settings=cfg, http_transport=httpx.MockTransport(handler))
+        try:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                resp = await client.get("/readyz")
+                assert resp.status_code == expected_http
+                assert (13305, "/v1/models") in seen_paths
+                assert (13305, "/v1/status") in seen_paths
+                assert (13320, "/v1/models") in seen_paths
+                if expected_http == 200:
+                    body = resp.json()["loom_omni"]
+                    assert body["tap_mode"] == tap_mode
+                    assert body["fallback_speech_ready"] is expected_fallback_ready
+                    if expected_source is not None:
+                        assert body["coupled_audio"]["source"] == expected_source
+                        assert body["coupled_audio"]["speech_ready"] is bool(
+                            (status_coupled or models_coupled or {}).get("speech_ready")
+                        )
+                        assert body["coupled_audio"]["tap_ready"] is bool(
+                            (status_coupled or models_coupled or {}).get("tap_ready")
+                        )
+                    else:
+                        assert "coupled_audio" not in body
+        finally:
+            await app.state.aec_pool.close()
+
+    asyncio.run(_run())

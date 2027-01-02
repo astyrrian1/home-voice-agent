@@ -15,8 +15,10 @@ capabilities:
 defaults:
   inference_backend: loom_omni
   loom_speech_url: "http://127.0.0.1:13320"
-  loom_omni_url: "http://127.0.0.1:13327"
-  loom_omni_model: "Qwen/Qwen3-Omni-30B-A3B-Instruct"
+  loom_omni_url: "http://127.0.0.1:13305"
+  loom_omni_model: "qwen3-omni-thinker"
+  loom_omni_voice: "chelsie"
+  loom_omni_tap_mode: "optional"
   loom_omni_audio_output_enabled: true
   loom_audio_input_enabled: true
   loom_audio_trim_silence: true
