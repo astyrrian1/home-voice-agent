@@ -71,6 +71,63 @@ def _sanitize_readyz_error(exc: Exception) -> str:
     return type(exc).__name__
 
 
+def _extract_coupled_audio(payload: Any, model_id: str) -> dict[str, Any] | None:
+    """Extract sanitized coupled_audio capability metadata from /v1/status or /v1/models."""
+    if not isinstance(payload, dict):
+        return None
+    raw_ca: Any = None
+    saw_model_list = False
+    for list_key in ("models", "data"):
+        items = payload.get(list_key)
+        if not isinstance(items, list):
+            continue
+        saw_model_list = True
+        matched: dict[str, Any] | None = None
+        for entry in items:
+            if not isinstance(entry, dict):
+                continue
+            loom_meta = entry.get("loom")
+            if isinstance(loom_meta, dict) and isinstance(loom_meta.get("coupled_audio"), dict):
+                entry_id = str(entry.get("id") or "")
+                if entry_id == model_id:
+                    matched = loom_meta["coupled_audio"]
+                    break
+                if not entry_id and matched is None:
+                    matched = loom_meta["coupled_audio"]
+        if matched is not None:
+            raw_ca = matched
+            break
+    if raw_ca is None and not saw_model_list:
+        loom_meta = payload.get("loom")
+        if isinstance(loom_meta, dict) and isinstance(loom_meta.get("coupled_audio"), dict):
+            raw_ca = loom_meta["coupled_audio"]
+        elif isinstance(payload.get("coupled_audio"), dict):
+            raw_ca = payload["coupled_audio"]
+    if not isinstance(raw_ca, dict):
+        return None
+    ready_flag = bool(raw_ca.get("ready", False))
+    tap_ready = bool(raw_ca.get("tap_ready", ready_flag))
+    speech_ready = bool(raw_ca.get("speech_ready", ready_flag))
+    out: dict[str, Any] = {
+        "speech_ready": speech_ready,
+        "tap_ready": tap_ready,
+        "ready": ready_flag if "ready" in raw_ca else tap_ready,
+    }
+    raw_voices = raw_ca.get("voices")
+    if isinstance(raw_voices, list):
+        voices: list[str] = []
+        for item in raw_voices:
+            if isinstance(item, str) and item.strip():
+                voices.append(item.strip())
+            elif isinstance(item, dict):
+                name = item.get("name") or item.get("canonical_name")
+                if isinstance(name, str) and name.strip():
+                    voices.append(name.strip())
+        if voices:
+            out["voices"] = voices
+    return out
+
+
 def _sanitize_backend_readiness(verified: dict[str, Any]) -> dict[str, Any]:
     """Strip configured endpoint URLs/credentials before returning readiness publicly."""
     out: dict[str, Any] = {
@@ -81,6 +138,24 @@ def _sanitize_backend_readiness(verified: dict[str, Any]) -> dict[str, Any]:
         out["verified_slots"] = list(verified["verified_slots"])
     if isinstance(verified.get("models"), dict):
         out["models"] = {str(k): str(v) for k, v in verified["models"].items()}
+    if isinstance(verified.get("tap_mode"), str) and verified["tap_mode"]:
+        out["tap_mode"] = verified["tap_mode"]
+    if isinstance(verified.get("fallback_speech_ready"), bool):
+        out["fallback_speech_ready"] = verified["fallback_speech_ready"]
+    coupled_audio = verified.get("coupled_audio")
+    if isinstance(coupled_audio, dict):
+        safe_ca: dict[str, Any] = {
+            "speech_ready": bool(coupled_audio.get("speech_ready", False)),
+            "tap_ready": bool(coupled_audio.get("tap_ready", False)),
+            "ready": bool(coupled_audio.get("ready", False)),
+        }
+        if isinstance(coupled_audio.get("source"), str) and coupled_audio["source"]:
+            safe_ca["source"] = coupled_audio["source"]
+        if isinstance(coupled_audio.get("voices"), list):
+            safe_ca["voices"] = [
+                _scrub_string(v) for v in coupled_audio["voices"] if isinstance(v, str) and v
+            ]
+        out["coupled_audio"] = safe_ca
     details = verified.get("details")
     if isinstance(details, dict):
         safe_details: dict[str, dict[str, str]] = {}
@@ -507,6 +582,8 @@ def create_app(
                 elif cfg.inference_backend == "loom_omni":
                     omni_base = cfg.loom_omni_url.rstrip("/")
                     speech_base = cfg.loom_speech_url.rstrip("/")
+                    coupled_audio: dict[str, Any] | None = None
+                    fallback_speech_ready = False
                     async with httpx.AsyncClient(
                         transport=http_transport,
                         timeout=httpx.Timeout(3.0),
@@ -526,6 +603,46 @@ def create_app(
                         if not cfg.loom_omni_audio_output_enabled:
                             speech_resp = await client.get(f"{speech_base}/v1/models")
                             speech_resp.raise_for_status()
+                            fallback_speech_ready = True
+                        else:
+                            # Probe coupled_audio on Thinker /v1/status first, falling back to /v1/models.
+                            try:
+                                status_resp = await client.get(f"{omni_base}/v1/status")
+                                if status_resp.status_code == 200:
+                                    coupled_audio = _extract_coupled_audio(
+                                        status_resp.json(), cfg.loom_omni_model
+                                    )
+                                    if coupled_audio is not None:
+                                        coupled_audio["source"] = "status"
+                            except (httpx.HTTPError, ValueError):
+                                coupled_audio = None
+                            if coupled_audio is None:
+                                coupled_audio = _extract_coupled_audio(
+                                    omni_catalog, cfg.loom_omni_model
+                                )
+                                if coupled_audio is not None:
+                                    coupled_audio["source"] = "models"
+                            try:
+                                speech_resp = await client.get(f"{speech_base}/v1/models")
+                                speech_resp.raise_for_status()
+                                fallback_speech_ready = True
+                            except httpx.HTTPError:
+                                fallback_speech_ready = False
+                    if cfg.loom_omni_audio_output_enabled:
+                        if cfg.loom_omni_tap_mode == "required" and (
+                            coupled_audio is None or not coupled_audio.get("tap_ready")
+                        ):
+                            raise LoomProvenanceError(
+                                "Loom omni coupled_audio tap_ready is false (tap_mode='required')"
+                            )
+                        if (
+                            coupled_audio is not None
+                            and not coupled_audio.get("speech_ready")
+                            and not fallback_speech_ready
+                        ):
+                            raise LoomProvenanceError(
+                                "Loom omni coupled_audio speech_ready is false and fallback speech is unavailable"
+                            )
                     backend_verified = {
                         "ok": True,
                         "engine": "loom_omni",
@@ -535,7 +652,11 @@ def create_app(
                             else ["omni", "tts", "stt"]
                         ),
                         "models": {"omni": cfg.loom_omni_model},
+                        "tap_mode": cfg.loom_omni_tap_mode,
+                        "fallback_speech_ready": fallback_speech_ready,
                     }
+                    if coupled_audio is not None:
+                        backend_verified["coupled_audio"] = coupled_audio
                     backend_key = "loom_omni"
                 elif cfg.inference_backend == "loom_realtime":
                     rt_http = (

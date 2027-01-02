@@ -10,6 +10,7 @@ import time
 import uuid
 import wave
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -54,6 +55,9 @@ from .prompts import (
 from .settings import Settings
 
 LOGGER = logging.getLogger(__name__)
+_NATIVE_AUDIO_STATE: ContextVar[dict[str, bool] | None] = ContextVar(
+    "_native_audio_state", default=None
+)
 MAX_STT_BYTES_16K = 16000 * 2 * 30  # 30 seconds @ 16 kHz mono PCM16
 TTS_STREAM_CHUNK_BYTES = 3840
 MAX_VISION_SNAPSHOT_WIDTH = 1024
@@ -447,18 +451,29 @@ class LoomConversationEngine:
     def needs_vocoder_cushion(self) -> bool:
         return "kokoro" not in self._tts_model_name.lower()
 
+    @property
+    def native_audio_output_enabled(self) -> bool:
+        return False
+
+    def _create_native_audio_decoder(self) -> Any:
+        return None
+
+    def _create_transcript_deduplicator(self) -> Any:
+        return None
+
     def _auth_headers(self) -> dict[str, str]:
         return {}
 
     def _encode_stt_multipart(self, pcm16_16k: bytes) -> tuple[bytes, str]:
         return _encode_pcm_multipart(self._stt_model_name, pcm16_16k)
 
-    def _extra_llm_body(
+    def _text_only_llm_body(
         self,
         ctx: LoomSessionContext | None = None,
         *,
         llm_model_override: str | None = None,
     ) -> dict[str, Any]:
+        """Return text-only LLM body extras for non-streaming utility and prefill calls."""
         # Qwen3-Omni-30B-A3B-Instruct is an Instruct model whose llm_config.json maps
         # enable_thinking=False to generation_prompt_plain (<think>\n\n</think>\n\n),
         # which poisons logits into empty tool calls and <|im_start|> loops.
@@ -467,6 +482,14 @@ class LoomConversationEngine:
         ):
             return {}
         return {"chat_template_kwargs": {"enable_thinking": False}}
+
+    def _extra_llm_body(
+        self,
+        ctx: LoomSessionContext | None = None,
+        *,
+        llm_model_override: str | None = None,
+    ) -> dict[str, Any]:
+        return self._text_only_llm_body(ctx=ctx, llm_model_override=llm_model_override)
 
     def _effective_llm_model(
         self,
@@ -722,7 +745,7 @@ class LoomConversationEngine:
                     "temperature": 0.0,
                     "max_completion_tokens": 0,
                     "stream": False,
-                    **self._extra_llm_body(),
+                    **self._text_only_llm_body(),
                 },
             )
             resp.raise_for_status()
@@ -797,7 +820,7 @@ class LoomConversationEngine:
                 "temperature": 0.4,
                 "max_completion_tokens": 80,
                 "stream": False,
-                **self._extra_llm_body(llm_model_override=llm_model_override),
+                **self._text_only_llm_body(llm_model_override=llm_model_override),
             },
         )
         resp.raise_for_status()
@@ -847,7 +870,7 @@ class LoomConversationEngine:
                 "temperature": 0.7,
                 "max_completion_tokens": 55,
                 "stream": False,
-                **self._extra_llm_body(),
+                **self._text_only_llm_body(),
             },
         )
         resp.raise_for_status()
@@ -965,25 +988,31 @@ class LoomConversationEngine:
             on_tts_pcm24k(chunk, gen_id)
 
         try:
+            use_native_audio = self.native_audio_output_enabled
+            greeting_audio_state: dict[str, bool] = {"received": False}
             tone_state: dict[str, str] = {"cue": ""}
-            (
-                raw_reply,
-                clause_buf,
-                _tool_accum,
-                ttft_sec,
-                kv_attached_tokens,
-                aborted,
-            ) = await self._run_single_llm_stream(
-                ctx=ctx,
-                llm_t0=turn_t0,
-                ttft_sec=None,
-                kv_attached_tokens=None,
-                generation_id=generation_id,
-                is_cancelled=is_cancelled,
-                deliver_pcm=_deliver_pcm,
-                on_tts_clause_start=_track_clause,
-                tone_state=tone_state,
-            )
+            gr_tok = _NATIVE_AUDIO_STATE.set(greeting_audio_state if use_native_audio else None)
+            try:
+                (
+                    raw_reply,
+                    clause_buf,
+                    _tool_accum,
+                    ttft_sec,
+                    kv_attached_tokens,
+                    aborted,
+                ) = await self._run_single_llm_stream(
+                    ctx=ctx,
+                    llm_t0=turn_t0,
+                    ttft_sec=None,
+                    kv_attached_tokens=None,
+                    generation_id=generation_id,
+                    is_cancelled=is_cancelled,
+                    deliver_pcm=_deliver_pcm,
+                    on_tts_clause_start=_track_clause,
+                    tone_state=tone_state,
+                )
+            finally:
+                _NATIVE_AUDIO_STATE.reset(gr_tok)
             if aborted:
                 if effective_snapshot:
                     ctx.messages[:] = [
@@ -1018,12 +1047,34 @@ class LoomConversationEngine:
             trailing = self._sanitize_model_reply(trailing, ctx=ctx)
             if trail_tone and not tone_state["cue"]:
                 tone_state["cue"] = trail_tone
-            if trailing and not is_cancelled():
+            if use_native_audio:
+                greeting_spoken, gr_inline_notif, gr_inline_end = extract_inline_tool_calls(
+                    raw_reply.strip(), fallback_purpose=""
+                )
+                greeting_spoken, gr_tone = extract_inline_tone_cue(
+                    greeting_spoken, strip_unclosed=True
+                )
+                greeting_spoken = self._sanitize_model_reply(greeting_spoken, ctx=ctx).strip()
+                if gr_tone and not tone_state["cue"]:
+                    tone_state["cue"] = gr_tone
+                has_greeting_tools = bool(_tool_accum or gr_inline_notif or gr_inline_end)
+                greeting_tts_clause = (
+                    greeting_spoken
+                    if (
+                        not greeting_audio_state["received"]
+                        and not has_greeting_tools
+                        and greeting_spoken
+                    )
+                    else ""
+                )
+            else:
+                greeting_tts_clause = trailing
+            if greeting_tts_clause and not is_cancelled():
                 voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
                     ctx, tone_state["cue"]
                 )
                 ok = await self.stream_tts_clause(
-                    trailing,
+                    greeting_tts_clause,
                     generation_id=generation_id,
                     is_cancelled=is_cancelled,
                     on_tts_pcm24k=_deliver_pcm,
@@ -1183,7 +1234,7 @@ class LoomConversationEngine:
                 "temperature": 0.0,
                 "max_completion_tokens": 36,
                 "stream": False,
-                **self._extra_llm_body(ctx=ctx),
+                **self._text_only_llm_body(ctx=ctx),
             },
         )
         resp.raise_for_status()
@@ -1254,7 +1305,7 @@ class LoomConversationEngine:
                 "temperature": 0.1,
                 "max_completion_tokens": 60,
                 "stream": False,
-                **self._extra_llm_body(llm_model_override=llm_model_override),
+                **self._text_only_llm_body(llm_model_override=llm_model_override),
             },
         )
         resp.raise_for_status()
@@ -1691,33 +1742,42 @@ class LoomConversationEngine:
         tool_accum: dict[int, dict[str, str]] = {}
         active_tone = tone_state if tone_state is not None else {"cue": ""}
         client = self._get_client()
+        use_native_audio = self.native_audio_output_enabled
+        native_audio_state = _NATIVE_AUDIO_STATE.get()
+        audio_decoder = self._create_native_audio_decoder() if use_native_audio else None
+        transcript_dedup = self._create_transcript_deduplicator() if use_native_audio else None
+        received_native_audio = False
 
-        tts_queue: asyncio.Queue[str | None] = asyncio.Queue()
+        tts_queue: asyncio.Queue[str | None] | None = None
+        tts_task: asyncio.Task[bool] | None = None
+        if not use_native_audio:
+            tts_queue = asyncio.Queue()
 
-        async def _tts_consumer() -> bool:
-            while True:
-                item = await tts_queue.get()
-                if item is None:
-                    return True
-                voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
-                    ctx, active_tone["cue"]
-                )
-                ok = await self.stream_tts_clause(
-                    item,
-                    generation_id=generation_id,
-                    is_cancelled=is_cancelled,
-                    on_tts_pcm24k=deliver_pcm,
-                    on_tts_clause_start=on_tts_clause_start,
-                    instructions_override=(active_tone["cue"] or ctx.tts_instructions or None),
-                    voice_override=voice_override,
-                    atempo_override=atempo_override,
-                    supports_instructions_override=ctx.tts_supports_instructions,
-                    tts_model_override=(ctx.tts_model or None),
-                )
-                if not ok and is_cancelled():
-                    return False
+            async def _tts_consumer() -> bool:
+                assert tts_queue is not None
+                while True:
+                    item = await tts_queue.get()
+                    if item is None:
+                        return True
+                    voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
+                        ctx, active_tone["cue"]
+                    )
+                    ok = await self.stream_tts_clause(
+                        item,
+                        generation_id=generation_id,
+                        is_cancelled=is_cancelled,
+                        on_tts_pcm24k=deliver_pcm,
+                        on_tts_clause_start=on_tts_clause_start,
+                        instructions_override=(active_tone["cue"] or ctx.tts_instructions or None),
+                        voice_override=voice_override,
+                        atempo_override=atempo_override,
+                        supports_instructions_override=ctx.tts_supports_instructions,
+                        tts_model_override=(ctx.tts_model or None),
+                    )
+                    if not ok and is_cancelled():
+                        return False
 
-        tts_task: asyncio.Task[bool] = asyncio.create_task(_tts_consumer())
+            tts_task = asyncio.create_task(_tts_consumer())
         aborted = False
         stream_completed = False
         req_headers = dict(headers)
@@ -1799,12 +1859,24 @@ class LoomConversationEngine:
                         if not choices:
                             continue
                         delta = choices[0].get("delta") or {}
-                        if ttft_sec is None and (delta.get("content") or delta.get("tool_calls")):
+                        pcm_chunk = b""
+                        if use_native_audio and audio_decoder is not None:
+                            pcm_chunk = audio_decoder.feed_delta(delta)
+                            if pcm_chunk:
+                                received_native_audio = True
+                                deliver_pcm(pcm_chunk, generation_id)
+                        if use_native_audio and transcript_dedup is not None:
+                            content_piece: str | None = transcript_dedup.feed_delta(delta)
+                        else:
+                            raw_content = delta.get("content")
+                            content_piece = raw_content if isinstance(raw_content, str) else None
+                        if ttft_sec is None and (
+                            content_piece or delta.get("tool_calls") or pcm_chunk
+                        ):
                             ttft_sec = time.perf_counter() - llm_t0
                             if self.metrics is not None:
                                 self.metrics.observe_llm_ttft(ttft_sec)
 
-                        content_piece = delta.get("content")
                         if isinstance(content_piece, str) and content_piece:
                             full_parts.append(content_piece)
                             clause_buf += content_piece
@@ -1838,26 +1910,29 @@ class LoomConversationEngine:
                                         if (stripped_buf and raw_had_trailing_ws)
                                         else stripped_buf
                                     )
-                            while True:
-                                clause, clause_buf = extract_ready_clause(
-                                    clause_buf,
-                                    is_first_clause=not emitted_any_clause,
-                                )
-                                if clause is None:
-                                    break
-                                sanitized_clause = (
-                                    self._sanitize_model_reply(clause, ctx=ctx)
-                                    if not emitted_any_clause
-                                    else clause
-                                )
-                                if not sanitized_clause:
-                                    continue
-                                emitted_any_clause = True
-                                tts_queue.put_nowait(sanitized_clause)
+                            if not use_native_audio and tts_queue is not None:
+                                while True:
+                                    clause, clause_buf = extract_ready_clause(
+                                        clause_buf,
+                                        is_first_clause=not emitted_any_clause,
+                                    )
+                                    if clause is None:
+                                        break
+                                    sanitized_clause = (
+                                        self._sanitize_model_reply(clause, ctx=ctx)
+                                        if not emitted_any_clause
+                                        else clause
+                                    )
+                                    if not sanitized_clause:
+                                        continue
+                                    emitted_any_clause = True
+                                    tts_queue.put_nowait(sanitized_clause)
 
                         tool_deltas = delta.get("tool_calls") or []
                         if (
-                            tool_deltas
+                            not use_native_audio
+                            and tts_queue is not None
+                            and tool_deltas
                             and clause_buf.strip()
                             and not has_inline_tool_marker(clause_buf)
                         ):
@@ -1891,16 +1966,19 @@ class LoomConversationEngine:
                     break
             stream_completed = True
         finally:
+            if native_audio_state is not None:
+                native_audio_state["received"] = received_native_audio
             if aborted or not stream_completed or is_cancelled():
-                tts_task.cancel()
-                try:
-                    await tts_task
-                except asyncio.CancelledError:
-                    pass
-                except Exception as exc:
-                    if stream_completed:
-                        raise
-                    LOGGER.debug("Ignoring secondary TTS error during LLM unwind: %s", exc)
+                if tts_task is not None:
+                    tts_task.cancel()
+                    try:
+                        await tts_task
+                    except asyncio.CancelledError:
+                        pass
+                    except Exception as exc:
+                        if stream_completed:
+                            raise
+                        LOGGER.debug("Ignoring secondary TTS error during LLM unwind: %s", exc)
             else:
                 if on_inline_tool is not None and tool_accum:
                     stream_notif, stream_end = parse_structured_tool_outcomes(
@@ -1909,10 +1987,13 @@ class LoomConversationEngine:
                     )
                     if stream_notif is not None or stream_end:
                         on_inline_tool(stream_notif, stream_end)
-                tts_queue.put_nowait(None)
-                tts_ok = await tts_task
-                if not tts_ok and is_cancelled():
-                    aborted = True
+                if tts_queue is not None and tts_task is not None:
+                    tts_queue.put_nowait(None)
+                    tts_ok = await tts_task
+                    if not tts_ok and is_cancelled():
+                        aborted = True
+                if audio_decoder is not None:
+                    audio_decoder.finish()
 
         return (
             "".join(full_parts).strip(),
@@ -2007,27 +2088,34 @@ class LoomConversationEngine:
             if early_end:
                 early_inline_state["end"] = True
 
+        use_native_audio = self.native_audio_output_enabled
+        step1_audio_state: dict[str, bool] = {"received": False}
+        step2_audio_state: dict[str, bool] = {"received": False}
         tone_state: dict[str, str] = {"cue": ""}
-        (
-            raw_reply_text,
-            clause_buf,
-            tool_accum,
-            ttft_sec,
-            kv_attached_tokens,
-            aborted,
-        ) = await self._run_single_llm_stream(
-            ctx=ctx,
-            llm_t0=llm_t0,
-            ttft_sec=ttft_sec,
-            kv_attached_tokens=kv_attached_tokens,
-            generation_id=generation_id,
-            is_cancelled=is_cancelled,
-            deliver_pcm=_deliver_pcm,
-            on_tts_clause_start=_track_clause,
-            tone_state=tone_state,
-            fallback_purpose=_fallback_purpose(),
-            on_inline_tool=_on_inline_tool,
-        )
+        s1_tok = _NATIVE_AUDIO_STATE.set(step1_audio_state if use_native_audio else None)
+        try:
+            (
+                raw_reply_text,
+                clause_buf,
+                tool_accum,
+                ttft_sec,
+                kv_attached_tokens,
+                aborted,
+            ) = await self._run_single_llm_stream(
+                ctx=ctx,
+                llm_t0=llm_t0,
+                ttft_sec=ttft_sec,
+                kv_attached_tokens=kv_attached_tokens,
+                generation_id=generation_id,
+                is_cancelled=is_cancelled,
+                deliver_pcm=_deliver_pcm,
+                on_tts_clause_start=_track_clause,
+                tone_state=tone_state,
+                fallback_purpose=_fallback_purpose(),
+                on_inline_tool=_on_inline_tool,
+            )
+        finally:
+            _NATIVE_AUDIO_STATE.reset(s1_tok)
         if aborted:
             _rollback_barge_in(
                 ctx,
@@ -2083,12 +2171,43 @@ class LoomConversationEngine:
         # Dispatch household alerts immediately in parallel BEFORE Step-2 continuation or outdoor TTS!
         _maybe_fire_notification(notification)
 
-        if trailing and not is_cancelled():
+        structured_calls, used_inline = _build_structured_tool_calls(
+            tool_accum,
+            generation_id=generation_id,
+            inline_notif=inline_notif,
+            inline_end=inline_end,
+        )
+        needs_native_preamble_step2 = bool(
+            structured_calls
+            and not used_inline
+            and reply_text
+            and len(reply_text) <= 28
+            and not end_requested
+        )
+        will_run_step2 = bool(
+            structured_calls
+            and (not reply_text or needs_native_preamble_step2)
+            and not is_cancelled()
+        )
+        # In native audio mode, suppress trailing live TTS. Fall back to external TTS post-EOF
+        # when no native audio arrived, sanitized spoken text is non-empty, and Step 2 will
+        # not execute (preventing silent turns on text-only OR tool-call turns that skip Step 2).
+        step1_tts_clause = (
+            reply_text
+            if (
+                use_native_audio
+                and not step1_audio_state["received"]
+                and reply_text
+                and not will_run_step2
+            )
+            else (trailing if not use_native_audio else "")
+        )
+        if step1_tts_clause and not is_cancelled():
             voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
                 ctx, tone_state["cue"]
             )
             ok = await self.stream_tts_clause(
-                trailing,
+                step1_tts_clause,
                 generation_id=generation_id,
                 is_cancelled=is_cancelled,
                 on_tts_pcm24k=_deliver_pcm,
@@ -2124,29 +2243,12 @@ class LoomConversationEngine:
         # Native Gemma-4 / OpenAI 2-step tool loop: on Loom, <tool_call|> is an EOS stop token
         # (content=None, finish_reason="tool_calls"). Feed role="tool" back on the warm KV cache
         # so Gemma speaks a natural contextual reply (~50ms TTFT) instead of static canned text.
-        structured_calls, used_inline = _build_structured_tool_calls(
-            tool_accum,
-            generation_id=generation_id,
-            inline_notif=inline_notif,
-            inline_end=inline_end,
-        )
         preserve_inline_kv = bool(used_inline and not pre_turn_checkpoint)
         if used_inline and not preserve_inline_kv:
             ctx.loom_checkpoint = pre_turn_checkpoint
-        needs_native_preamble_step2 = bool(
-            structured_calls
-            and not used_inline
-            and reply_text
-            and len(reply_text) <= 28
-            and not end_requested
-        )
         step1_preamble = reply_text if needs_native_preamble_step2 else ""
         step2_only_reply = ""
-        if (
-            structured_calls
-            and (not reply_text or needs_native_preamble_step2)
-            and not is_cancelled()
-        ):
+        if will_run_step2:
             pre_step2_messages = list(ctx.messages)
             pre_step2_ckpt = ctx.loom_checkpoint
             if preserve_inline_kv and raw_reply_text.strip():
@@ -2209,6 +2311,7 @@ class LoomConversationEngine:
             tb_state["entered"] = True
             tb_state["ckpt"] = pre_step2_ckpt
             step2_succeeded = False
+            s2_tok = _NATIVE_AUDIO_STATE.set(step2_audio_state if use_native_audio else None)
             try:
                 (
                     step2_raw,
@@ -2239,6 +2342,8 @@ class LoomConversationEngine:
                 )
                 ctx.messages[:] = pre_step2_messages
                 ctx.loom_checkpoint = pre_step2_ckpt
+            finally:
+                _NATIVE_AUDIO_STATE.reset(s2_tok)
 
             if step2_succeeded:
                 if step2_aborted:
@@ -2297,12 +2402,17 @@ class LoomConversationEngine:
                 reply_text = (
                     f"{step1_preamble} {step2_reply}".strip() if step1_preamble else step2_reply
                 )
-                if step2_trailing and not is_cancelled():
+                step2_tts_clause = (
+                    step2_reply
+                    if (use_native_audio and not step2_audio_state["received"] and step2_reply)
+                    else (step2_trailing if not use_native_audio else "")
+                )
+                if step2_tts_clause and not is_cancelled():
                     voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
                         ctx, tone_state["cue"]
                     )
                     ok = await self.stream_tts_clause(
-                        step2_trailing,
+                        step2_tts_clause,
                         generation_id=generation_id,
                         is_cancelled=is_cancelled,
                         on_tts_pcm24k=_deliver_pcm,
@@ -2369,21 +2479,25 @@ class LoomConversationEngine:
             if fallback_reply:
                 reply_text = fallback_reply
                 substituted_synthetic_reply = True
-                voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
-                    ctx, tone_state["cue"]
-                )
-                ok = await self.stream_tts_clause(
-                    fallback_reply,
-                    generation_id=generation_id,
-                    is_cancelled=is_cancelled,
-                    on_tts_pcm24k=_deliver_pcm,
-                    on_tts_clause_start=_track_clause,
-                    instructions_override=(tone_state["cue"] or ctx.tts_instructions or None),
-                    voice_override=voice_override,
-                    atempo_override=atempo_override,
-                    supports_instructions_override=ctx.tts_supports_instructions,
-                    tts_model_override=(ctx.tts_model or None),
-                )
+                ok = True
+                if not use_native_audio or (
+                    not step1_audio_state["received"] and not step2_audio_state["received"]
+                ):
+                    voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
+                        ctx, tone_state["cue"]
+                    )
+                    ok = await self.stream_tts_clause(
+                        fallback_reply,
+                        generation_id=generation_id,
+                        is_cancelled=is_cancelled,
+                        on_tts_pcm24k=_deliver_pcm,
+                        on_tts_clause_start=_track_clause,
+                        instructions_override=(tone_state["cue"] or ctx.tts_instructions or None),
+                        voice_override=voice_override,
+                        atempo_override=atempo_override,
+                        supports_instructions_override=ctx.tts_supports_instructions,
+                        tts_model_override=(ctx.tts_model or None),
+                    )
                 if not ok and is_cancelled():
                     _rollback_barge_in(
                         ctx,
@@ -2590,25 +2704,32 @@ class LoomConversationEngine:
             )
 
         try:
+            use_native_audio = self.native_audio_output_enabled
+            ev_audio_state: dict[str, bool] = {"received": False}
+            ev_step2_audio_state: dict[str, bool] = {"received": False}
             tone_state: dict[str, str] = {"cue": ""}
-            (
-                raw_reply,
-                clause_buf,
-                tool_accum,
-                ttft_sec,
-                kv_attached_tokens,
-                aborted,
-            ) = await self._run_single_llm_stream(
-                ctx=ctx,
-                llm_t0=turn_t0,
-                ttft_sec=None,
-                kv_attached_tokens=None,
-                generation_id=generation_id,
-                is_cancelled=is_cancelled,
-                deliver_pcm=_deliver_pcm,
-                on_tts_clause_start=_track_clause,
-                tone_state=tone_state,
-            )
+            ev1_tok = _NATIVE_AUDIO_STATE.set(ev_audio_state if use_native_audio else None)
+            try:
+                (
+                    raw_reply,
+                    clause_buf,
+                    tool_accum,
+                    ttft_sec,
+                    kv_attached_tokens,
+                    aborted,
+                ) = await self._run_single_llm_stream(
+                    ctx=ctx,
+                    llm_t0=turn_t0,
+                    ttft_sec=None,
+                    kv_attached_tokens=None,
+                    generation_id=generation_id,
+                    is_cancelled=is_cancelled,
+                    deliver_pcm=_deliver_pcm,
+                    on_tts_clause_start=_track_clause,
+                    tone_state=tone_state,
+                )
+            finally:
+                _NATIVE_AUDIO_STATE.reset(ev1_tok)
 
             if aborted:
                 _rollback_or_record_interrupted()
@@ -2688,12 +2809,38 @@ class LoomConversationEngine:
                     kv_attached_tokens=kv_attached_tokens,
                 )
 
-            if trailing and not is_cancelled() and not stay_silent_requested:
+            structured_calls, _ = (
+                _build_structured_tool_calls(
+                    tool_accum,
+                    generation_id=generation_id,
+                )
+                if allow_tools
+                else ([], False)
+            )
+            ev_will_run_step2 = bool(
+                allow_tools
+                and structured_calls
+                and not reply_text
+                and not stay_silent_requested
+                and not is_cancelled()
+            )
+            ev_spoken = self._sanitize_model_reply(reply_text, ctx=ctx).strip()
+            ev_tts_clause = (
+                ev_spoken
+                if (
+                    use_native_audio
+                    and not ev_audio_state["received"]
+                    and ev_spoken
+                    and not ev_will_run_step2
+                )
+                else (trailing if not use_native_audio else "")
+            )
+            if ev_tts_clause and not is_cancelled() and not stay_silent_requested:
                 voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
                     ctx, tone_state["cue"]
                 )
                 ok = await self.stream_tts_clause(
-                    trailing,
+                    ev_tts_clause,
                     generation_id=generation_id,
                     is_cancelled=is_cancelled,
                     on_tts_pcm24k=_deliver_pcm,
@@ -2720,16 +2867,7 @@ class LoomConversationEngine:
 
             # If the agent emitted structured end_session/notify_occupants without spoken words
             # (and did NOT request stay_silent), run step 2 so it speaks its contextual reply/goodbye.
-            structured_calls, _ = _build_structured_tool_calls(
-                tool_accum,
-                generation_id=generation_id,
-            )
-            if (
-                structured_calls
-                and not reply_text
-                and not stay_silent_requested
-                and not is_cancelled()
-            ):
+            if ev_will_run_step2:
                 pre_step2_messages = list(ctx.messages)
                 pre_step2_checkpoint = ctx.loom_checkpoint
                 ctx.messages.append(
@@ -2764,6 +2902,9 @@ class LoomConversationEngine:
                     )
                 ev_tool_entered = True
                 ev_tool_ckpt = pre_step2_checkpoint
+                ev2_tok = _NATIVE_AUDIO_STATE.set(
+                    ev_step2_audio_state if use_native_audio else None
+                )
                 try:
                     (
                         step2_raw,
@@ -2787,6 +2928,8 @@ class LoomConversationEngine:
                     ctx.messages[:] = pre_step2_messages
                     ctx.loom_checkpoint = pre_step2_checkpoint
                     raise
+                finally:
+                    _NATIVE_AUDIO_STATE.reset(ev2_tok)
                 ttft_sec = step2_ttft
                 kv_attached_tokens = step2_kv
                 if step2_aborted:
@@ -2802,7 +2945,7 @@ class LoomConversationEngine:
                         first_audio_seconds=first_audio_sec or 0.0,
                         kv_attached_tokens=kv_attached_tokens,
                     )
-                step2_reply, _, s2_inline_end = extract_inline_tool_calls(
+                step2_reply, s2_inline_notif, s2_inline_end = extract_inline_tool_calls(
                     step2_raw, fallback_purpose=""
                 )
                 step2_reply, s2_reply_tone = extract_inline_tone_cue(
@@ -2811,7 +2954,7 @@ class LoomConversationEngine:
                 step2_reply = self._sanitize_model_reply(step2_reply, ctx=ctx)
                 if s2_reply_tone and not tone_state["cue"]:
                     tone_state["cue"] = s2_reply_tone
-                step2_trailing, _, s2_trail_end = extract_inline_tool_calls(
+                step2_trailing, s2_trail_notif, s2_trail_end = extract_inline_tool_calls(
                     step2_clause_buf.strip(), fallback_purpose=""
                 )
                 step2_trailing, s2_trail_tone = extract_inline_tone_cue(
@@ -2820,15 +2963,28 @@ class LoomConversationEngine:
                 step2_trailing = self._sanitize_model_reply(step2_trailing, ctx=ctx)
                 if s2_trail_tone and not tone_state["cue"]:
                     tone_state["cue"] = s2_trail_tone
-                _, s2_struct_end = parse_structured_tool_outcomes(step2_tools, fallback_purpose="")
-                end_requested = end_requested or s2_inline_end or s2_trail_end or s2_struct_end
+                s2_struct_notif, s2_struct_end = parse_structured_tool_outcomes(
+                    step2_tools, fallback_purpose=""
+                )
+                if allow_tools:
+                    extra_notif = s2_struct_notif or s2_inline_notif or s2_trail_notif
+                    if notification is None and extra_notif is not None:
+                        notification = extra_notif
+                        _maybe_fire_notification(notification)
+                    end_requested = end_requested or s2_inline_end or s2_trail_end or s2_struct_end
                 reply_text = step2_reply
-                if step2_trailing and not is_cancelled():
+                ev_s2_spoken = self._sanitize_model_reply(step2_reply, ctx=ctx).strip()
+                ev_s2_tts_clause = (
+                    ev_s2_spoken
+                    if (use_native_audio and not ev_step2_audio_state["received"] and ev_s2_spoken)
+                    else (step2_trailing if not use_native_audio else "")
+                )
+                if ev_s2_tts_clause and not is_cancelled():
                     voice_override, atempo_override = self._resolve_inline_tone_voice_and_atempo(
                         ctx, tone_state["cue"]
                     )
                     await self.stream_tts_clause(
-                        step2_trailing,
+                        ev_s2_tts_clause,
                         generation_id=generation_id,
                         is_cancelled=is_cancelled,
                         on_tts_pcm24k=_deliver_pcm,
@@ -3009,6 +3165,15 @@ class OpenAICompatEngine(LoomConversationEngine):
 
     def _encode_stt_multipart(self, pcm16_16k: bytes) -> tuple[bytes, str]:
         return _encode_wav_multipart(self.stt_model_id, pcm16_16k)
+
+    def _text_only_llm_body(
+        self,
+        ctx: LoomSessionContext | None = None,
+        *,
+        llm_model_override: str | None = None,
+    ) -> dict[str, Any]:
+        del ctx, llm_model_override
+        return {}
 
     def _extra_llm_body(
         self,
