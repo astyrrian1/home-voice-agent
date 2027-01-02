@@ -1,23 +1,35 @@
 # Agent & Contributor Instructions (`home-voice-agent`)
 
-1. **100% Local Inference & Public Hygiene:**
-   - Never add cloud AI/speech SDKs (`google-genai`, `vertexai`, `openai`, `anthropic`). `tests/test_packaging_invariants.py` enforces this.
-   - Never commit private LAN IPs (`192.168.x.x`), `.local` hostnames, street addresses, personal voice names, or tokens. Always pass `scripts/check_public_hygiene.py --staged` before committing.
+Concise always-on entry point for humans and AI agents working in `home-voice-agent`. Detailed procedures live in project-local skills under [`.agents/skills/`](.agents/skills/) (auto-discovered by Antigravity).
 
-2. **Mandatory Benchmark Standard (Similar to AMD Loom):**
-   - Read and follow [`docs/benchmarks/STANDARD.md`](docs/benchmarks/STANDARD.md).
-   - For **any** change touching `stacks/*.yaml`, `locks/*.json`, `prompts/`, inference engines (`src/home_voice_agent/*_engine.py`, `src/home_voice_agent/loom_text.py`), audio DSP (`src/home_voice_agent/{dsp,aec,vad}.py`, `native/`), or benchmark/eval scripts (`scripts/*bench*`, `scripts/*eval*`):
-     1. Re-run the affected controlled benchmark/eval on hardware (exclusive single-KFD `maximum_queue_count=1`, `temperature=0.0`, `N >= 3` repeats, 3-bucket TTS warmup) — or explicitly justify in the commit/PR why the change cannot alter runtime latency or quality.
-     2. Update the paired raw `.json` and standardized `.md` report (with valid `<!-- benchmark-meta -->` block) under `docs/benchmarks/`.
-     3. Regenerate the canonical leaderboard:
-        ```bash
-        make bench-render
-        ```
-     4. Verify all automated gates before committing or opening a PR:
-        ```bash
-        make bench-check
-        make check
-        ```
+## Core Principles
 
-3. **Do Not Edit `docs/benchmarks/README.md` by Hand:**
-   - It is deterministically rendered by `scripts/render_benchmark_leaderboard.py` and verified byte-for-byte in `make bench-check`, `pytest`, pre-commit, and CI.
+1. **100% Local Inference & Public Hygiene:** Never add cloud AI/speech SDKs or commit private LAN IPs, `.local` hostnames, personal voice IDs, street addresses, or tokens.
+2. **Agent-First Simplicity:** Prefer clean acoustic/timer configuration and externalized prompts under [`prompts/`](prompts/) over hardcoded word/regex heuristics in Python.
+3. **Honest, Standardized Benchmarks:** Follow [`docs/benchmarks/STANDARD.md`](docs/benchmarks/STANDARD.md) — exclusive single-KFD GPU runs, `temperature=0.0`, `N >= 3` repeats, unblended capability/turn buckets, paired raw JSON, and deterministic leaderboards.
+4. **End-to-End Delivery:** Finish assigned work through verification, clean atomic commits on your feature branch, and `git push -u origin <branch>` (never force-push, never bypass hooks, never merge to `main` on the owner's behalf, never push to unrelated upstream remotes without approval).
+
+## Project Skills (Load Before Acting)
+
+| Skill | When to Read |
+| --- | --- |
+| [`voice-agent-workflow`](.agents/skills/voice-agent-workflow/SKILL.md) | **Mandatory gate** before any code, config, stack profile, prompt, DSP/native C++, or PR change. Covers invariants, routing quirks, review tiers, and completion checks. |
+| [`voice-agent-benchmark`](.agents/skills/voice-agent-benchmark/SKILL.md) | Running, auditing, or updating any E2E, STT, TTS, or 48-scenario Corpus v2 benchmark, editing `<!-- benchmark-meta -->` headers, or regenerating `docs/benchmarks/README.md`. |
+| [`voice-agent-ops`](.agents/skills/voice-agent-ops/SKILL.md) | Building containers, checking Quadlet hardening, managing single-KFD GPU coexistence/leases, or rolling out per-zone canary overrides. |
+
+## Non-Negotiable Invariants
+
+- **Do not edit [`docs/benchmarks/README.md`](docs/benchmarks/README.md) by hand:** it is deterministically rendered by `scripts/render_benchmark_leaderboard.py` and verified byte-for-byte in `make bench-check`, `pytest`, pre-commit, and CI.
+- **Keep `prompts/local/`, `zones.yaml`, `profile.yaml`, and non-example `.env` files untracked:** enforced by `scripts/check_public_hygiene.py` and `tests/test_packaging_invariants.py`.
+- **Zero skipped tests:** offline tests must run deterministically (`tests/conftest.py` fails on skipped tests).
+- **Mandatory benchmark triggers:** any change to `stacks/*.yaml`, `locks/*.json`, `prompts/`, inference engines (`src/home_voice_agent/*_engine.py`, `src/home_voice_agent/loom_text.py`), audio DSP (`src/home_voice_agent/{dsp,aec,vad}.py`, `native/`), or `scripts/*bench*` / `scripts/*eval*` must follow [`docs/benchmarks/STANDARD.md`](docs/benchmarks/STANDARD.md) (or explicitly document why the change is strictly hermetic).
+
+## Quick Quality Gate
+
+```bash
+make format                                     # ruff format + check --fix
+make bench-render                               # regenerate docs/benchmarks/README.md
+make bench-check                                # validate STANDARD.md metadata + leaderboard freshness
+make check                                      # lint, format-check, mypy, compile, config-check, bench-check, pytest
+python scripts/check_public_hygiene.py --staged # verify zero private data/tokens before committing
+```

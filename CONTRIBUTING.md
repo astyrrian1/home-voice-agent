@@ -2,6 +2,8 @@
 
 Thank you for helping improve `home-voice-agent`! Keep changes simple, readable, well-tested, and aligned with the project's agent-first, 100% local architecture.
 
+For concise repository invariants and project-local agent workflow skills (normal procedures, controlled benchmarking, and container/GPU ops), start at [`AGENTS.md`](AGENTS.md) and [`.agents/skills/`](.agents/skills/).
+
 ## Development Setup
 
 Prerequisites:
