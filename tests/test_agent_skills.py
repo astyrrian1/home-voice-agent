@@ -38,3 +38,7 @@ def test_project_agent_skills_frontmatter_and_routing() -> None:
         assert desc.strip(), f"{skill_path} must declare a non-empty description"
         rel_ref = f".agents/skills/{skill_name}/SKILL.md"
         assert rel_ref in agents_md, f"AGENTS.md must reference {rel_ref}"
+
+    decisions_rel = ".agents/skills/voice-agent-workflow/decisions.md"
+    assert (REPO_ROOT / decisions_rel).is_file(), f"Missing normative {decisions_rel}"
+    assert decisions_rel in agents_md, f"AGENTS.md must reference {decisions_rel}"

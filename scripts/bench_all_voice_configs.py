@@ -115,26 +115,157 @@ class ConfigSpec:
 
 CONFIG_SPECS: tuple[ConfigSpec, ...] = (
     # Batch A — Core Multimodal Bilingual (5 models on :13320/:13321)
-    ConfigSpec("gemma4-audio+qwen3-tts-base-q4", "loom-gemma4-audio", "A", "multimodal_bilingual", "gemma4-audio", voice_override="reference", tts_model_override="Qwen/Qwen3-TTS-12Hz-1.7B", notes="Phase 1 prod baseline"),
-    ConfigSpec("gemma4-cascaded+qwen3-tts-base-q4", "loom-gemma4-cascaded", "A", "multimodal_bilingual", "gemma4-cascaded-granite", voice_override="reference", tts_model_override="Qwen/Qwen3-TTS-12Hz-1.7B"),
-    ConfigSpec("gemma4-audio+qwen3-omni-speech-aiden", "loom-gemma4-audio-omni-speech", "A", "multimodal_bilingual", "gemma4-audio", voice_override="aiden"),
-    ConfigSpec("qwen3-omni-audio+qwen3-tts-base-q4", "loom-qwen3-omni-thinker-hybrid", "A", "multimodal_bilingual", "qwen3-omni-audio", voice_override="reference", notes="Config A (unified HTTP)"),
-    ConfigSpec("qwen3-omni-cascaded+qwen3-tts-base-q4", "loom-qwen3-omni-cascaded", "A", "multimodal_bilingual", "qwen3-omni-cascaded-granite", voice_override="reference"),
-    ConfigSpec("qwen3-omni-audio+qwen3-omni-speech-aiden", "loom-qwen3-omni-speech", "A", "multimodal_bilingual", "qwen3-omni-audio", voice_override="aiden", notes="Config B Wave 7 2f (aiden)"),
-    ConfigSpec("qwen3-omni-audio+qwen3-omni-speech-chelsie", "loom-qwen3-omni-speech", "A", "multimodal_bilingual", "qwen3-omni-audio", voice_override="chelsie", notes="Config B Wave 7 2f (chelsie)"),
+    ConfigSpec(
+        "gemma4-audio+qwen3-tts-base-q4",
+        "loom-gemma4-audio",
+        "A",
+        "multimodal_bilingual",
+        "gemma4-audio",
+        voice_override="reference",
+        tts_model_override="Qwen/Qwen3-TTS-12Hz-1.7B",
+        notes="Phase 1 prod baseline",
+    ),
+    ConfigSpec(
+        "gemma4-cascaded+qwen3-tts-base-q4",
+        "loom-gemma4-cascaded",
+        "A",
+        "multimodal_bilingual",
+        "gemma4-cascaded-granite",
+        voice_override="reference",
+        tts_model_override="Qwen/Qwen3-TTS-12Hz-1.7B",
+    ),
+    ConfigSpec(
+        "gemma4-audio+qwen3-omni-speech-aiden",
+        "loom-gemma4-audio-omni-speech",
+        "A",
+        "multimodal_bilingual",
+        "gemma4-audio",
+        voice_override="aiden",
+    ),
+    ConfigSpec(
+        "qwen3-omni-audio+qwen3-tts-base-q4",
+        "loom-qwen3-omni-thinker-hybrid",
+        "A",
+        "multimodal_bilingual",
+        "qwen3-omni-audio",
+        voice_override="reference",
+        notes="Config A (unified HTTP)",
+    ),
+    ConfigSpec(
+        "qwen3-omni-cascaded+qwen3-tts-base-q4",
+        "loom-qwen3-omni-cascaded",
+        "A",
+        "multimodal_bilingual",
+        "qwen3-omni-cascaded-granite",
+        voice_override="reference",
+    ),
+    ConfigSpec(
+        "qwen3-omni-audio+qwen3-omni-speech-aiden",
+        "loom-qwen3-omni-speech",
+        "A",
+        "multimodal_bilingual",
+        "qwen3-omni-audio",
+        voice_override="aiden",
+        notes="Config B Wave 7 2f (aiden)",
+    ),
+    ConfigSpec(
+        "qwen3-omni-audio+qwen3-omni-speech-chelsie",
+        "loom-qwen3-omni-speech",
+        "A",
+        "multimodal_bilingual",
+        "qwen3-omni-audio",
+        voice_override="chelsie",
+        notes="Config B Wave 7 2f (chelsie)",
+    ),
     # Batch B — Cascaded Qwen LLMs (4 models on :13320/:13321)
-    ConfigSpec("qwen35-4b-cascaded+qwen3-tts-base-q4", "loom-qwen35-4b-cascaded", "B", "multimodal_bilingual", "qwen35-4b-cascaded-granite", voice_override="reference"),
-    ConfigSpec("qwen4-35b-cascaded+qwen3-tts-base-q4", "loom-qwen4-35b-cascaded", "B", "text_only", "qwen4-35b-cascaded-granite", voice_override="reference", notes="Text-only MoE (vision disabled)"),
+    ConfigSpec(
+        "qwen35-4b-cascaded+qwen3-tts-base-q4",
+        "loom-qwen35-4b-cascaded",
+        "B",
+        "multimodal_bilingual",
+        "qwen35-4b-cascaded-granite",
+        voice_override="reference",
+    ),
+    ConfigSpec(
+        "qwen4-35b-cascaded+qwen3-tts-base-q4",
+        "loom-qwen4-35b-cascaded",
+        "B",
+        "text_only",
+        "qwen4-35b-cascaded-granite",
+        voice_override="reference",
+        notes="Text-only MoE (vision disabled)",
+    ),
     # Batch C — Alternative TTS engines (7 models on :13320/:13321)
-    ConfigSpec("gemma4-audio+qwen3-tts-custom-q4", "loom-gemma4-audio-tts-custom-q4", "C", "multimodal_bilingual", "gemma4-audio", voice_override="aiden", instructions_override="Warm, calm, friendly concierge voice."),
-    ConfigSpec("qwen3-omni-audio+qwen3-tts-custom-q4", "loom-qwen3-omni-tts-custom-q4", "C", "multimodal_bilingual", "qwen3-omni-audio", voice_override="aiden", instructions_override="Warm, calm, friendly concierge voice."),
-    ConfigSpec("gemma4-audio+qwen3-tts-base-q8", "loom-gemma4-audio-tts-base-q8", "C", "multimodal_bilingual", "gemma4-audio", voice_override="reference"),
-    ConfigSpec("qwen3-omni-audio+qwen3-tts-base-q8", "loom-qwen3-omni-tts-base-q8", "C", "multimodal_bilingual", "qwen3-omni-audio", voice_override="reference"),
-    ConfigSpec("gemma4-audio+kokoro-82m", "loom-gemma4-audio-kokoro", "C", "multimodal_en_only", "gemma4-audio", voice_override="am_michael", notes="English-only TTS"),
-    ConfigSpec("qwen3-omni-audio+kokoro-82m", "loom-qwen3-omni-kokoro", "C", "multimodal_en_only", "qwen3-omni-audio", voice_override="am_michael", notes="English-only TTS"),
+    ConfigSpec(
+        "gemma4-audio+qwen3-tts-custom-q4",
+        "loom-gemma4-audio-tts-custom-q4",
+        "C",
+        "multimodal_bilingual",
+        "gemma4-audio",
+        voice_override="aiden",
+        instructions_override="Warm, calm, friendly concierge voice.",
+    ),
+    ConfigSpec(
+        "qwen3-omni-audio+qwen3-tts-custom-q4",
+        "loom-qwen3-omni-tts-custom-q4",
+        "C",
+        "multimodal_bilingual",
+        "qwen3-omni-audio",
+        voice_override="aiden",
+        instructions_override="Warm, calm, friendly concierge voice.",
+    ),
+    ConfigSpec(
+        "gemma4-audio+qwen3-tts-base-q8",
+        "loom-gemma4-audio-tts-base-q8",
+        "C",
+        "multimodal_bilingual",
+        "gemma4-audio",
+        voice_override="reference",
+    ),
+    ConfigSpec(
+        "qwen3-omni-audio+qwen3-tts-base-q8",
+        "loom-qwen3-omni-tts-base-q8",
+        "C",
+        "multimodal_bilingual",
+        "qwen3-omni-audio",
+        voice_override="reference",
+    ),
+    ConfigSpec(
+        "gemma4-audio+kokoro-82m",
+        "loom-gemma4-audio-kokoro",
+        "C",
+        "multimodal_en_only",
+        "gemma4-audio",
+        voice_override="am_michael",
+        notes="English-only TTS",
+    ),
+    ConfigSpec(
+        "qwen3-omni-audio+kokoro-82m",
+        "loom-qwen3-omni-kokoro",
+        "C",
+        "multimodal_en_only",
+        "qwen3-omni-audio",
+        voice_override="am_michael",
+        notes="English-only TTS",
+    ),
     # Batch D — Alternative STT engines (5 models on :13320/:13321)
-    ConfigSpec("gemma4-cascaded-qwen3-asr+qwen3-tts-base-q4", "loom-gemma4-cascaded-qwen3-asr", "D", "multimodal_bilingual", "gemma4-cascaded-qwen3-asr", voice_override="reference"),
-    ConfigSpec("gemma4-cascaded-moonshine+qwen3-tts-base-q4", "loom-gemma4-cascaded-moonshine", "D", "multimodal_en_only", "gemma4-cascaded-moonshine", voice_override="reference", notes="English-only STT"),
+    ConfigSpec(
+        "gemma4-cascaded-qwen3-asr+qwen3-tts-base-q4",
+        "loom-gemma4-cascaded-qwen3-asr",
+        "D",
+        "multimodal_bilingual",
+        "gemma4-cascaded-qwen3-asr",
+        voice_override="reference",
+    ),
+    ConfigSpec(
+        "gemma4-cascaded-moonshine+qwen3-tts-base-q4",
+        "loom-gemma4-cascaded-moonshine",
+        "D",
+        "multimodal_en_only",
+        "gemma4-cascaded-moonshine",
+        voice_override="reference",
+        notes="English-only STT",
+    ),
 )
 
 
@@ -235,7 +366,9 @@ def _read_wav_pcm16_16k(path: Path) -> bytes:
 def _resample_24k_to_16k(pcm24k: bytes) -> bytes:
     if len(pcm24k) < 4:
         return b""
-    samples = np.frombuffer(pcm24k[: len(pcm24k) - (len(pcm24k) % 2)], dtype=np.int16).astype(np.float32)
+    samples = np.frombuffer(pcm24k[: len(pcm24k) - (len(pcm24k) % 2)], dtype=np.int16).astype(
+        np.float32
+    )
     n_in = len(samples)
     if n_in < 2:
         return b""
@@ -400,7 +533,12 @@ async def _warmup_equal(
 
 
 def _instrument_tts(engine: LoomConversationEngine) -> dict[str, Any]:
-    state: dict[str, Any] = {"ttfb_ms": None, "total_ms": 0.0, "pcm_chunks": bytearray(), "calls": 0}
+    state: dict[str, Any] = {
+        "ttfb_ms": None,
+        "total_ms": 0.0,
+        "pcm_chunks": bytearray(),
+        "calls": 0,
+    }
     orig = engine.stream_tts_clause
 
     async def _wrapped(text: str, **kwargs: Any) -> bool:
@@ -510,7 +648,10 @@ async def _run_e2e_turn(
                 "stt_transcript": result.visitor_transcript or "",
                 "llm_ttft_ms": round(float(result.llm_ttft_seconds) * 1000.0, 1),
                 "llm_total_ms": round(
-                    max(0.0, e2e_total_ms - tts_total_ms - float(result.stt_latency_seconds) * 1000.0),
+                    max(
+                        0.0,
+                        e2e_total_ms - tts_total_ms - float(result.stt_latency_seconds) * 1000.0,
+                    ),
                     1,
                 ),
                 "kv_attached_tokens": result.kv_attached_tokens,
@@ -598,76 +739,163 @@ async def _run_config_e2e(
     try:
         # 1. Full multi-turn chain (repeat 1)
         ctx1 = _new_ctx("mt1")
-        turns.append(await _run_e2e_turn(
-            engine=engine, tts_state=tts_state, granite_client=granite_client, granite_url=granite_url,
-            scenario_id="multiturn_fedex_sig", turn_id="turn0_greeting", repeat_idx=1,
-            input_clip="porch_800x600.jpg" if cfg.loom_vision_enabled else "none",
-            turn_kind="vision_greeting",
-            coro_fn=lambda on_pcm: engine.run_live_vision_greeting(
-                ctx=ctx1, snapshot_jpeg=porch_jpeg if cfg.loom_vision_enabled else None,
-                person_detected=True, generation_id=1, is_cancelled=lambda: False, on_tts_pcm24k=on_pcm,
-            ),
-        ))
-        turns.append(await _run_e2e_turn(
-            engine=engine, tts_state=tts_state, granite_client=granite_client, granite_url=granite_url,
-            scenario_id="multiturn_fedex_sig", turn_id="turn1_vague_greeting", repeat_idx=1,
-            input_clip="canon_greeting_only.wav", turn_kind="visitor_audio",
-            coro_fn=lambda on_pcm: engine.run_visitor_turn(
-                ctx=ctx1, pcm16_16k=pcm_greet, generation_id=2, is_cancelled=lambda: False, on_tts_pcm24k=on_pcm,
-            ),
-            expect_notify=False, expect_end=False,
-        ))
-        turns.append(await _run_e2e_turn(
-            engine=engine, tts_state=tts_state, granite_client=granite_client, granite_url=granite_url,
-            scenario_id="multiturn_fedex_sig", turn_id="turn2_fedex_sig", repeat_idx=1,
-            input_clip="canon_fedex_sig.wav", turn_kind="visitor_audio",
-            coro_fn=lambda on_pcm: engine.run_visitor_turn(
-                ctx=ctx1, pcm16_16k=pcm_fedex, generation_id=3, is_cancelled=lambda: False, on_tts_pcm24k=on_pcm,
-            ),
-            expect_notify=True, expect_end=False,
-        ))
-        turns.append(await _run_e2e_turn(
-            engine=engine, tts_state=tts_state, granite_client=granite_client, granite_url=granite_url,
-            scenario_id="multiturn_fedex_sig", turn_id="turn3_standby_checkin", repeat_idx=1,
-            input_clip="event:standby", turn_kind="event",
-            coro_fn=lambda on_pcm: engine.run_standby_smalltalk_checkin(
-                ctx=ctx1, generation_id=4, is_cancelled=lambda: False, on_tts_pcm24k=on_pcm,
-            ),
-        ))
-        turns.append(await _run_e2e_turn(
-            engine=engine, tts_state=tts_state, granite_client=granite_client, granite_url=granite_url,
-            scenario_id="multiturn_fedex_sig", turn_id="turn4_timeout_goodbye", repeat_idx=1,
-            input_clip="event:goodbye", turn_kind="event",
-            coro_fn=lambda on_pcm: engine.run_closing_goodbye(
-                ctx=ctx1, reason="post_notify_idle", generation_id=5, is_cancelled=lambda: False, on_tts_pcm24k=on_pcm,
-            ),
-        ))
+        turns.append(
+            await _run_e2e_turn(
+                engine=engine,
+                tts_state=tts_state,
+                granite_client=granite_client,
+                granite_url=granite_url,
+                scenario_id="multiturn_fedex_sig",
+                turn_id="turn0_greeting",
+                repeat_idx=1,
+                input_clip="porch_800x600.jpg" if cfg.loom_vision_enabled else "none",
+                turn_kind="vision_greeting",
+                coro_fn=lambda on_pcm: engine.run_live_vision_greeting(
+                    ctx=ctx1,
+                    snapshot_jpeg=porch_jpeg if cfg.loom_vision_enabled else None,
+                    person_detected=True,
+                    generation_id=1,
+                    is_cancelled=lambda: False,
+                    on_tts_pcm24k=on_pcm,
+                ),
+            )
+        )
+        turns.append(
+            await _run_e2e_turn(
+                engine=engine,
+                tts_state=tts_state,
+                granite_client=granite_client,
+                granite_url=granite_url,
+                scenario_id="multiturn_fedex_sig",
+                turn_id="turn1_vague_greeting",
+                repeat_idx=1,
+                input_clip="canon_greeting_only.wav",
+                turn_kind="visitor_audio",
+                coro_fn=lambda on_pcm: engine.run_visitor_turn(
+                    ctx=ctx1,
+                    pcm16_16k=pcm_greet,
+                    generation_id=2,
+                    is_cancelled=lambda: False,
+                    on_tts_pcm24k=on_pcm,
+                ),
+                expect_notify=False,
+                expect_end=False,
+            )
+        )
+        turns.append(
+            await _run_e2e_turn(
+                engine=engine,
+                tts_state=tts_state,
+                granite_client=granite_client,
+                granite_url=granite_url,
+                scenario_id="multiturn_fedex_sig",
+                turn_id="turn2_fedex_sig",
+                repeat_idx=1,
+                input_clip="canon_fedex_sig.wav",
+                turn_kind="visitor_audio",
+                coro_fn=lambda on_pcm: engine.run_visitor_turn(
+                    ctx=ctx1,
+                    pcm16_16k=pcm_fedex,
+                    generation_id=3,
+                    is_cancelled=lambda: False,
+                    on_tts_pcm24k=on_pcm,
+                ),
+                expect_notify=True,
+                expect_end=False,
+            )
+        )
+        turns.append(
+            await _run_e2e_turn(
+                engine=engine,
+                tts_state=tts_state,
+                granite_client=granite_client,
+                granite_url=granite_url,
+                scenario_id="multiturn_fedex_sig",
+                turn_id="turn3_standby_checkin",
+                repeat_idx=1,
+                input_clip="event:standby",
+                turn_kind="event",
+                coro_fn=lambda on_pcm: engine.run_standby_smalltalk_checkin(
+                    ctx=ctx1,
+                    generation_id=4,
+                    is_cancelled=lambda: False,
+                    on_tts_pcm24k=on_pcm,
+                ),
+            )
+        )
+        turns.append(
+            await _run_e2e_turn(
+                engine=engine,
+                tts_state=tts_state,
+                granite_client=granite_client,
+                granite_url=granite_url,
+                scenario_id="multiturn_fedex_sig",
+                turn_id="turn4_timeout_goodbye",
+                repeat_idx=1,
+                input_clip="event:goodbye",
+                turn_kind="event",
+                coro_fn=lambda on_pcm: engine.run_closing_goodbye(
+                    ctx=ctx1,
+                    reason="post_notify_idle",
+                    generation_id=5,
+                    is_cancelled=lambda: False,
+                    on_tts_pcm24k=on_pcm,
+                ),
+            )
+        )
 
         # Additional repeats of turn1_vague_greeting + turn2_fedex_sig
         for rep in range(2, visitor_repeats + 1):
             ctx_r = _new_ctx(f"mt{rep}")
             with contextlib.suppress(Exception):
                 await engine.prefill_session_context(
-                    ctx=ctx_r, snapshot_jpeg=porch_jpeg if cfg.loom_vision_enabled else None,
+                    ctx=ctx_r,
+                    snapshot_jpeg=porch_jpeg if cfg.loom_vision_enabled else None,
                 )
-            turns.append(await _run_e2e_turn(
-                engine=engine, tts_state=tts_state, granite_client=granite_client, granite_url=granite_url,
-                scenario_id="multiturn_fedex_sig", turn_id="turn1_vague_greeting", repeat_idx=rep,
-                input_clip="canon_greeting_only.wav", turn_kind="visitor_audio",
-                coro_fn=lambda on_pcm, c=ctx_r: engine.run_visitor_turn(
-                    ctx=c, pcm16_16k=pcm_greet, generation_id=1, is_cancelled=lambda: False, on_tts_pcm24k=on_pcm,
-                ),
-                expect_notify=False, expect_end=False,
-            ))
-            turns.append(await _run_e2e_turn(
-                engine=engine, tts_state=tts_state, granite_client=granite_client, granite_url=granite_url,
-                scenario_id="multiturn_fedex_sig", turn_id="turn2_fedex_sig", repeat_idx=rep,
-                input_clip="canon_fedex_sig.wav", turn_kind="visitor_audio",
-                coro_fn=lambda on_pcm, c=ctx_r: engine.run_visitor_turn(
-                    ctx=c, pcm16_16k=pcm_fedex, generation_id=2, is_cancelled=lambda: False, on_tts_pcm24k=on_pcm,
-                ),
-                expect_notify=True, expect_end=False,
-            ))
+            turns.append(
+                await _run_e2e_turn(
+                    engine=engine,
+                    tts_state=tts_state,
+                    granite_client=granite_client,
+                    granite_url=granite_url,
+                    scenario_id="multiturn_fedex_sig",
+                    turn_id="turn1_vague_greeting",
+                    repeat_idx=rep,
+                    input_clip="canon_greeting_only.wav",
+                    turn_kind="visitor_audio",
+                    coro_fn=lambda on_pcm, c=ctx_r: engine.run_visitor_turn(
+                        ctx=c,
+                        pcm16_16k=pcm_greet,
+                        generation_id=1,
+                        is_cancelled=lambda: False,
+                        on_tts_pcm24k=on_pcm,
+                    ),
+                    expect_notify=False,
+                    expect_end=False,
+                )
+            )
+            turns.append(
+                await _run_e2e_turn(
+                    engine=engine,
+                    tts_state=tts_state,
+                    granite_client=granite_client,
+                    granite_url=granite_url,
+                    scenario_id="multiturn_fedex_sig",
+                    turn_id="turn2_fedex_sig",
+                    repeat_idx=rep,
+                    input_clip="canon_fedex_sig.wav",
+                    turn_kind="visitor_audio",
+                    coro_fn=lambda on_pcm, c=ctx_r: engine.run_visitor_turn(
+                        ctx=c,
+                        pcm16_16k=pcm_fedex,
+                        generation_id=2,
+                        is_cancelled=lambda: False,
+                        on_tts_pcm24k=on_pcm,
+                    ),
+                    expect_notify=True,
+                    expect_end=False,
+                )
+            )
 
         # Single-turn visitor audio cases x visitor_repeats
         single_specs = [
@@ -682,36 +910,73 @@ async def _run_config_e2e(
                 ctx_s = _new_ctx(f"{sc_id[:4]}{rep}")
                 with contextlib.suppress(Exception):
                     await engine.prefill_session_context(
-                        ctx=ctx_s, snapshot_jpeg=porch_jpeg if cfg.loom_vision_enabled else None,
+                        ctx=ctx_s,
+                        snapshot_jpeg=porch_jpeg if cfg.loom_vision_enabled else None,
                     )
-                turns.append(await _run_e2e_turn(
-                    engine=engine, tts_state=tts_state, granite_client=granite_client, granite_url=granite_url,
-                    scenario_id=sc_id, turn_id="turn1", repeat_idx=rep,
-                    input_clip=clip_name, turn_kind="visitor_audio",
-                    coro_fn=lambda on_pcm, c=ctx_s, p=pcm_s: engine.run_visitor_turn(
-                        ctx=c, pcm16_16k=p, generation_id=1, is_cancelled=lambda: False, on_tts_pcm24k=on_pcm,
-                    ),
-                    expect_notify=exp_n, expect_end=exp_e, lang=lang,
-                ))
+                turns.append(
+                    await _run_e2e_turn(
+                        engine=engine,
+                        tts_state=tts_state,
+                        granite_client=granite_client,
+                        granite_url=granite_url,
+                        scenario_id=sc_id,
+                        turn_id="turn1",
+                        repeat_idx=rep,
+                        input_clip=clip_name,
+                        turn_kind="visitor_audio",
+                        coro_fn=lambda on_pcm, c=ctx_s, p=pcm_s: engine.run_visitor_turn(
+                            ctx=c,
+                            pcm16_16k=p,
+                            generation_id=1,
+                            is_cancelled=lambda: False,
+                            on_tts_pcm24k=on_pcm,
+                        ),
+                        expect_notify=exp_n,
+                        expect_end=exp_e,
+                        lang=lang,
+                    )
+                )
     finally:
         await engine.aclose()
 
     def _ok_e2e(subset: list[dict[str, Any]]) -> list[float]:
-        return [float(t["e2e_first_audio_ms"]) for t in subset if t["e2e_first_audio_ms"] is not None and not t["error"]]
+        return [
+            float(t["e2e_first_audio_ms"])
+            for t in subset
+            if t["e2e_first_audio_ms"] is not None and not t["error"]
+        ]
 
     def _ok_ttft(subset: list[dict[str, Any]]) -> list[float]:
         return [float(t["llm_ttft_ms"]) for t in subset if t["llm_ttft_ms"] > 0 and not t["error"]]
 
     visitor_all = [t for t in turns if t["turn_kind"] == "visitor_audio"]
     visitor_en = [t for t in visitor_all if t["lang"] == "en"]
-    tool_turns = [t for t in visitor_en if (t["notify_called"] or t["end_called"]) and not t["error"]]
-    non_tool_turns = [t for t in visitor_en if not (t["notify_called"] or t["end_called"]) and not t["error"]]
+    tool_turns = [
+        t for t in visitor_en if (t["notify_called"] or t["end_called"]) and not t["error"]
+    ]
+    non_tool_turns = [
+        t for t in visitor_en if not (t["notify_called"] or t["end_called"]) and not t["error"]
+    ]
     greet_turn = next((t for t in turns if t["turn_kind"] == "vision_greeting"), {})
     event_turns = [t for t in turns if t["turn_kind"] == "event"]
-    overlap_tts = [float(t["tts_ttfb_ms"]) for t in visitor_en if t["tts_ttfb_ms"] is not None and not t["error"]]
-    tts_rtfs = [float(t["tts_rtf"]) for t in visitor_en if t["tts_rtf"] is not None and not t["error"]]
-    en_wers = [float(t["tts_roundtrip_wer_norm"]) for t in visitor_en if t["tts_roundtrip_wer_norm"] is not None]
-    all_wers = [float(t["tts_roundtrip_wer_norm"]) for t in visitor_all if t["tts_roundtrip_wer_norm"] is not None]
+    overlap_tts = [
+        float(t["tts_ttfb_ms"])
+        for t in visitor_en
+        if t["tts_ttfb_ms"] is not None and not t["error"]
+    ]
+    tts_rtfs = [
+        float(t["tts_rtf"]) for t in visitor_en if t["tts_rtf"] is not None and not t["error"]
+    ]
+    en_wers = [
+        float(t["tts_roundtrip_wer_norm"])
+        for t in visitor_en
+        if t["tts_roundtrip_wer_norm"] is not None
+    ]
+    all_wers = [
+        float(t["tts_roundtrip_wer_norm"])
+        for t in visitor_all
+        if t["tts_roundtrip_wer_norm"] is not None
+    ]
     leaks = sum(len(t["tool_leaks"]) for t in turns)
     errors = sum(1 for t in turns if t["error"])
 
@@ -785,8 +1050,13 @@ async def _run_suite4_pipeline(
 
     engine.stream_tts_clause = _noop_tts  # type: ignore[method-assign]
     pcm_greet = _read_wav_pcm16_16k(eval_dir / "eval_clips" / "canon_greeting_only.wav")
-    print(f"[Suite4 v2] {pipe.pipeline_id} (temp={temperature}, audio_in={cfg.loom_audio_input_enabled}, vis={cfg.loom_vision_enabled})", flush=True)
-    await _warmup_equal(engine, cfg, porch_jpeg=porch_jpeg, warmup_wav_pcm=pcm_greet, warm_tts=False)
+    print(
+        f"[Suite4 v2] {pipe.pipeline_id} (temp={temperature}, audio_in={cfg.loom_audio_input_enabled}, vis={cfg.loom_vision_enabled})",
+        flush=True,
+    )
+    await _warmup_equal(
+        engine, cfg, porch_jpeg=porch_jpeg, warmup_wav_pcm=pcm_greet, warm_tts=False
+    )
     canonical = manifest["canonical"]
     cases_out: list[dict[str, Any]] = []
 
@@ -825,13 +1095,18 @@ async def _run_suite4_pipeline(
         try:
             with contextlib.suppress(Exception):
                 await engine.prefill_session_context(
-                    ctx=ctx, snapshot_jpeg=porch_jpeg if cfg.loom_vision_enabled else None,
+                    ctx=ctx,
+                    snapshot_jpeg=porch_jpeg if cfg.loom_vision_enabled else None,
                 )
             pcm = _read_wav_pcm16_16k(wav_path) if wav_path is not None else b""
             t0 = time.perf_counter()
             res = await engine.run_visitor_turn(
-                ctx=ctx, pcm16_16k=pcm, generation_id=1, is_cancelled=lambda: False,
-                on_tts_pcm24k=lambda _b, _g: None, override_visitor_text=text_override,
+                ctx=ctx,
+                pcm16_16k=pcm,
+                generation_id=1,
+                is_cancelled=lambda: False,
+                on_tts_pcm24k=lambda _b, _g: None,
+                override_visitor_text=text_override,
             )
             total_ms = round((time.perf_counter() - t0) * 1000.0, 1)
             notify_called = res.notification is not None
@@ -861,15 +1136,32 @@ async def _run_suite4_pipeline(
         return rec
 
     try:
-        for cond, prefix, base in (("clean", "canon_", eval_dir / "eval_clips"), ("noisy3db", "noisy3db_", eval_dir / "proof_clips")):
+        for cond, prefix, base in (
+            ("clean", "canon_", eval_dir / "eval_clips"),
+            ("noisy3db", "noisy3db_", eval_dir / "proof_clips"),
+        ):
             for item in canonical:
                 cid = str(item["id"])
                 wav = base / f"{prefix}{cid}.wav"
                 if not wav.exists():
                     continue
                 lang = "es" if "spanish" in cid else "en"
-                cases_out.append(await _eval_one(cid, cond, wav, None, item.get("expect_notify"), item.get("expect_end"), lang))
-        cases_out.append(await _eval_one("name_only_guard", "guard", None, "Hi, my name is Sarah.", False, False, "en"))
+                cases_out.append(
+                    await _eval_one(
+                        cid,
+                        cond,
+                        wav,
+                        None,
+                        item.get("expect_notify"),
+                        item.get("expect_end"),
+                        lang,
+                    )
+                )
+        cases_out.append(
+            await _eval_one(
+                "name_only_guard", "guard", None, "Hi, my name is Sarah.", False, False, "en"
+            )
+        )
     finally:
         await engine.aclose()
 
@@ -896,19 +1188,28 @@ async def _run_suite4_pipeline(
         }
 
     guard_case = next((c for c in cases_out if c["case_id"] == "name_only_guard"), {})
-    agg = {
-        "clean": _agg("clean"),
-        "noisy3db": _agg("noisy3db"),
+    clean_agg = _agg("clean")
+    noisy_agg = _agg("noisy3db")
+    agg: dict[str, Any] = {
+        "clean": clean_agg,
+        "noisy3db": noisy_agg,
         "name_only_guard_pass": bool(guard_case.get("notify_ok", False)),
         "total_leaks": sum(len(c["tool_leaks"]) for c in cases_out),
     }
     print(
-        f"[Suite4 v2] Done {pipe.pipeline_id}: clean={agg['clean']['notify_ok']}/{agg['clean']['notify_total']}N "
-        f"{agg['clean']['end_ok']}/{agg['clean']['end_total']}E | noisy={agg['noisy3db']['notify_ok']}/{agg['noisy3db']['notify_total']}N "
-        f"{agg['noisy3db']['end_ok']}/{agg['noisy3db']['end_total']}E | guard={agg['name_only_guard_pass']} | leaks={agg['total_leaks']}",
+        f"[Suite4 v2] Done {pipe.pipeline_id}: clean={clean_agg['notify_ok']}/{clean_agg['notify_total']}N "
+        f"{clean_agg['end_ok']}/{clean_agg['end_total']}E | noisy={noisy_agg['notify_ok']}/{noisy_agg['notify_total']}N "
+        f"{noisy_agg['end_ok']}/{noisy_agg['end_total']}E | guard={agg['name_only_guard_pass']} | leaks={agg['total_leaks']}",
         flush=True,
     )
-    return {"pipeline_id": pipe.pipeline_id, "stack_profile": pipe.stack_profile, "batch": pipe.batch, "temperature": temperature, "summary": agg, "cases": cases_out}
+    return {
+        "pipeline_id": pipe.pipeline_id,
+        "stack_profile": pipe.stack_profile,
+        "batch": pipe.batch,
+        "temperature": temperature,
+        "summary": agg,
+        "cases": cases_out,
+    }
 
 
 async def _run_stt_microbench(
@@ -938,7 +1239,10 @@ async def _run_stt_microbench(
             return {"label": label, "model_id": model_id, "error": chosen_fmt, "cases": []}
 
         cases: list[dict[str, Any]] = []
-        for cond, prefix, base in (("clean", "canon_", eval_dir / "eval_clips"), ("noisy3db", "noisy3db_", eval_dir / "proof_clips")):
+        for cond, prefix, base in (
+            ("clean", "canon_", eval_dir / "eval_clips"),
+            ("noisy3db", "noisy3db_", eval_dir / "proof_clips"),
+        ):
             for item in canonical:
                 cid = str(item["id"])
                 wav = base / f"{prefix}{cid}.wav"
@@ -948,23 +1252,51 @@ async def _run_stt_microbench(
                 try:
                     hyp, ms = await _transcribe_any(client, stt_url, model_id, pcm, chosen_fmt)
                     ref = str(item["utterance"])
-                    cases.append({
-                        "case_id": cid, "cond": cond, "latency_ms": round(ms, 1),
-                        "wer": _word_error_rate(ref, hyp), "wer_norm": _word_error_rate_norm(ref, hyp),
-                        "ref": ref, "hyp": hyp, "error": None,
-                    })
+                    cases.append(
+                        {
+                            "case_id": cid,
+                            "cond": cond,
+                            "latency_ms": round(ms, 1),
+                            "wer": _word_error_rate(ref, hyp),
+                            "wer_norm": _word_error_rate_norm(ref, hyp),
+                            "ref": ref,
+                            "hyp": hyp,
+                            "error": None,
+                        }
+                    )
                 except Exception as exc:
-                    cases.append({"case_id": cid, "cond": cond, "latency_ms": 0.0, "wer": None, "wer_norm": None, "ref": item["utterance"], "hyp": "", "error": str(exc)})
+                    cases.append(
+                        {
+                            "case_id": cid,
+                            "cond": cond,
+                            "latency_ms": 0.0,
+                            "wer": None,
+                            "wer_norm": None,
+                            "ref": item["utterance"],
+                            "hyp": "",
+                            "error": str(exc),
+                        }
+                    )
         clean = [c for c in cases if c["cond"] == "clean" and c["wer"] is not None]
         noisy = [c for c in cases if c["cond"] == "noisy3db" and c["wer"] is not None]
         all_lat = [float(c["latency_ms"]) for c in cases if c["latency_ms"] > 0]
         return {
-            "label": label, "model_id": model_id, "input_format": chosen_fmt,
+            "label": label,
+            "model_id": model_id,
+            "input_format": chosen_fmt,
             "summary": {
-                "clean_wer_raw": round(statistics.mean(c["wer"] for c in clean), 4) if clean else None,
-                "clean_wer_norm": round(statistics.mean(c["wer_norm"] for c in clean), 4) if clean else None,
-                "noisy3db_wer_raw": round(statistics.mean(c["wer"] for c in noisy), 4) if noisy else None,
-                "noisy3db_wer_norm": round(statistics.mean(c["wer_norm"] for c in noisy), 4) if noisy else None,
+                "clean_wer_raw": round(statistics.mean(c["wer"] for c in clean), 4)
+                if clean
+                else None,
+                "clean_wer_norm": round(statistics.mean(c["wer_norm"] for c in clean), 4)
+                if clean
+                else None,
+                "noisy3db_wer_raw": round(statistics.mean(c["wer"] for c in noisy), 4)
+                if noisy
+                else None,
+                "noisy3db_wer_norm": round(statistics.mean(c["wer_norm"] for c in noisy), 4)
+                if noisy
+                else None,
                 "latency_p50_ms": _pct(all_lat, 50),
                 "latency_p95_ms": _pct(all_lat, 95),
                 "errors": sum(1 for c in cases if c["error"]),
@@ -988,27 +1320,48 @@ async def _run_tts_microbench(
     async with httpx.AsyncClient(timeout=45.0) as client:
         # 3-length-bucket equal warmup before timing
         for wtext in TTS_WARMUP_BUCKETS:
-            wbody: dict[str, Any] = {"model": model_id, "input": wtext, "voice": voice, "response_format": "pcm"}
+            wbody: dict[str, Any] = {
+                "model": model_id,
+                "input": wtext,
+                "voice": voice,
+                "response_format": "pcm",
+            }
             if instructions:
                 wbody["instructions"] = instructions
             try:
-                async with client.stream("POST", f"{tts_url.rstrip('/')}/v1/audio/speech", json=wbody) as r:
+                async with client.stream(
+                    "POST", f"{tts_url.rstrip('/')}/v1/audio/speech", json=wbody
+                ) as r:
                     r.raise_for_status()
                     async for _ in r.aiter_bytes(4096):
                         pass
             except Exception as exc:
-                return {"label": label, "model_id": model_id, "voice": voice, "instructions": instructions, "error": str(exc), "cases": []}
+                return {
+                    "label": label,
+                    "model_id": model_id,
+                    "voice": voice,
+                    "instructions": instructions,
+                    "error": str(exc),
+                    "cases": [],
+                }
 
         for rep in range(1, repeats + 1):
             for idx, (lang, text) in enumerate(TTS_MICROBENCH_SENTENCES, 1):
-                req: dict[str, Any] = {"model": model_id, "input": text, "voice": voice, "response_format": "pcm"}
+                req: dict[str, Any] = {
+                    "model": model_id,
+                    "input": text,
+                    "voice": voice,
+                    "response_format": "pcm",
+                }
                 if instructions:
                     req["instructions"] = instructions
                 t0 = time.perf_counter()
                 ttfb_ms: float | None = None
                 buf = bytearray()
                 try:
-                    async with client.stream("POST", f"{tts_url.rstrip('/')}/v1/audio/speech", json=req) as r:
+                    async with client.stream(
+                        "POST", f"{tts_url.rstrip('/')}/v1/audio/speech", json=req
+                    ) as r:
                         r.raise_for_status()
                         async for chunk in r.aiter_bytes(3840):
                             if chunk:
@@ -1025,20 +1378,38 @@ async def _run_tts_microbench(
                         try:
                             pcm16 = _resample_24k_to_16k(bytes(buf))
                             asr_text, _ = await _transcribe_any(
-                                client, granite_url, "ibm-granite/granite-speech-5.0-470m-turboctc", pcm16, "pcm"
+                                client,
+                                granite_url,
+                                "ibm-granite/granite-speech-5.0-470m-turboctc",
+                                pcm16,
+                                "pcm",
                             )
                             wer = _word_error_rate(text, asr_text)
                             wer_norm = _word_error_rate_norm(text, asr_text)
                         except Exception as exc:
                             asr_text = f"ERR: {exc}"
-                    results.append({
-                        "id": f"s{idx}", "rep": rep, "lang": lang, "text": text,
-                        "ttfb_ms": ttfb_ms, "total_ms": total_ms, "dur_s": dur_s,
-                        "rtf": rtf, "rms": rms, "clip_pct": clip_pct,
-                        "asr": asr_text, "wer": wer, "wer_norm": wer_norm, "error": None,
-                    })
+                    results.append(
+                        {
+                            "id": f"s{idx}",
+                            "rep": rep,
+                            "lang": lang,
+                            "text": text,
+                            "ttfb_ms": ttfb_ms,
+                            "total_ms": total_ms,
+                            "dur_s": dur_s,
+                            "rtf": rtf,
+                            "rms": rms,
+                            "clip_pct": clip_pct,
+                            "asr": asr_text,
+                            "wer": wer,
+                            "wer_norm": wer_norm,
+                            "error": None,
+                        }
+                    )
                 except Exception as exc:
-                    results.append({"id": f"s{idx}", "rep": rep, "lang": lang, "text": text, "error": str(exc)})
+                    results.append(
+                        {"id": f"s{idx}", "rep": rep, "lang": lang, "text": text, "error": str(exc)}
+                    )
     en = [r for r in results if r["lang"] == "en" and not r.get("error")]
     es = [r for r in results if r["lang"] == "es" and not r.get("error")]
     en_ttfbs = [float(r["ttfb_ms"]) for r in en if r.get("ttfb_ms") is not None]
@@ -1048,7 +1419,10 @@ async def _run_tts_microbench(
     rmss = [float(r["rms"]) for r in en if r.get("rms") is not None]
     clips = [float(r["clip_pct"]) for r in results if r.get("clip_pct") is not None]
     return {
-        "label": label, "model_id": model_id, "voice": voice, "instructions": instructions,
+        "label": label,
+        "model_id": model_id,
+        "voice": voice,
+        "instructions": instructions,
         "repeats": repeats,
         "summary": {
             "en_ttfb_p50_ms": _pct(en_ttfbs, 50),
@@ -1097,7 +1471,9 @@ def _merge_reports(paths: list[Path], out_path: Path, telemetry_path: Path | Non
     merged["stt_microbench"] = list(stt_m.values())
     merged["tts_microbench"] = list(tts_m.values())
     _write_json_file(out_path, merged)
-    print(f"Merged v2: {len(merged['configs'])} configs, {len(merged['suite4_pipelines'])} suite4, {len(merged['stt_microbench'])} stt, {len(merged['tts_microbench'])} tts -> {out_path}")
+    print(
+        f"Merged v2: {len(merged['configs'])} configs, {len(merged['suite4_pipelines'])} suite4, {len(merged['stt_microbench'])} stt, {len(merged['tts_microbench'])} tts -> {out_path}"
+    )
 
 
 async def _async_main(args: argparse.Namespace) -> int:
@@ -1112,17 +1488,48 @@ async def _async_main(args: argparse.Namespace) -> int:
     stt_targets: list[tuple[str, str, str, int]] = []
     tts_targets: list[tuple[str, str, str, str, str]] = []
     if batch == "A":
-        stt_targets = [("granite-470m-turboctc", "ibm-granite/granite-speech-5.0-470m-turboctc", "http://127.0.0.1:13320", 0)]
+        stt_targets = [
+            (
+                "granite-470m-turboctc",
+                "ibm-granite/granite-speech-5.0-470m-turboctc",
+                "http://127.0.0.1:13320",
+                0,
+            )
+        ]
         tts_targets = [
-            ("qwen3-tts-base-q4-c16-p4", "Qwen/Qwen3-TTS-12Hz-1.7B", "reference", "", "http://127.0.0.1:13320"),
+            (
+                "qwen3-tts-base-q4-c16-p4",
+                "Qwen/Qwen3-TTS-12Hz-1.7B",
+                "reference",
+                "",
+                "http://127.0.0.1:13320",
+            ),
             ("qwen3-omni-speech-aiden", "qwen3-omni-speech", "aiden", "", "http://127.0.0.1:13320"),
-            ("qwen3-omni-speech-chelsie", "qwen3-omni-speech", "chelsie", "", "http://127.0.0.1:13320"),
+            (
+                "qwen3-omni-speech-chelsie",
+                "qwen3-omni-speech",
+                "chelsie",
+                "",
+                "http://127.0.0.1:13320",
+            ),
         ]
     elif batch == "C":
         tts_targets = [
-            ("qwen3-tts-custom-q4", "qwen3-tts-custom-q4", "aiden", "Warm, calm, friendly concierge voice.", "http://127.0.0.1:13320"),
+            (
+                "qwen3-tts-custom-q4",
+                "qwen3-tts-custom-q4",
+                "aiden",
+                "Warm, calm, friendly concierge voice.",
+                "http://127.0.0.1:13320",
+            ),
             ("qwen3-tts-base-q8", "qwen3-tts-base-q8", "reference", "", "http://127.0.0.1:13320"),
-            ("qwen3-tts-voicedesign", "qwen3-tts-voicedesign", "design", "A warm, calm, friendly neighbor in his early forties.", "http://127.0.0.1:13320"),
+            (
+                "qwen3-tts-voicedesign",
+                "qwen3-tts-voicedesign",
+                "design",
+                "A warm, calm, friendly neighbor in his early forties.",
+                "http://127.0.0.1:13320",
+            ),
             ("kokoro-82m-am-michael", "kokoro-82m", "am_michael", "", "http://127.0.0.1:13320"),
             ("kokoro-82m-af-heart", "kokoro-82m", "af_heart", "", "http://127.0.0.1:13320"),
         ]
@@ -1133,7 +1540,11 @@ async def _async_main(args: argparse.Namespace) -> int:
         ]
 
     filter_ids = set(args.configs.split(",")) if args.configs else None
-    selected_configs = [c for c in CONFIG_SPECS if c.batch == batch and (filter_ids is None or c.config_id in filter_ids)]
+    selected_configs = [
+        c
+        for c in CONFIG_SPECS
+        if c.batch == batch and (filter_ids is None or c.config_id in filter_ids)
+    ]
     selected_pipes = [p for p in BRAIN_PIPELINES if p.batch == batch]
 
     out: dict[str, Any] = {
@@ -1151,26 +1562,50 @@ async def _async_main(args: argparse.Namespace) -> int:
 
     async with httpx.AsyncClient(timeout=30.0) as granite_client:
         for cspec in selected_configs:
-            out["configs"].append(await _run_config_e2e(
-                cspec, eval_dir=eval_dir, porch_jpeg=porch_jpeg,
-                granite_client=granite_client, granite_url=granite_url,
-                temperature=temperature, visitor_repeats=visitor_repeats,
-            ))
+            out["configs"].append(
+                await _run_config_e2e(
+                    cspec,
+                    eval_dir=eval_dir,
+                    porch_jpeg=porch_jpeg,
+                    granite_client=granite_client,
+                    granite_url=granite_url,
+                    temperature=temperature,
+                    visitor_repeats=visitor_repeats,
+                )
+            )
         for pspec in selected_pipes:
-            out["suite4_pipelines"].append(await _run_suite4_pipeline(
-                pspec, eval_dir=eval_dir, porch_jpeg=porch_jpeg,
-                manifest=manifest, temperature=temperature,
-            ))
+            out["suite4_pipelines"].append(
+                await _run_suite4_pipeline(
+                    pspec,
+                    eval_dir=eval_dir,
+                    porch_jpeg=porch_jpeg,
+                    manifest=manifest,
+                    temperature=temperature,
+                )
+            )
         for label, mid, surl, max_c in stt_targets:
-            out["stt_microbench"].append(await _run_stt_microbench(
-                label=label, model_id=mid, stt_url=surl, eval_dir=eval_dir,
-                manifest=manifest, max_clips=max_c,
-            ))
+            out["stt_microbench"].append(
+                await _run_stt_microbench(
+                    label=label,
+                    model_id=mid,
+                    stt_url=surl,
+                    eval_dir=eval_dir,
+                    manifest=manifest,
+                    max_clips=max_c,
+                )
+            )
         for label, mid, voice, instr, turl in tts_targets:
-            out["tts_microbench"].append(await _run_tts_microbench(
-                label=label, model_id=mid, voice=voice, instructions=instr,
-                tts_url=turl, granite_url=granite_url, repeats=2,
-            ))
+            out["tts_microbench"].append(
+                await _run_tts_microbench(
+                    label=label,
+                    model_id=mid,
+                    voice=voice,
+                    instructions=instr,
+                    tts_url=turl,
+                    granite_url=granite_url,
+                    repeats=2,
+                )
+            )
         # Cross-batch Granite anchor check in Batch D
         if batch == "D":
             anchor = await _run_stt_microbench(

@@ -501,8 +501,7 @@ class DoorbellOrchestrator:
         if decision.kind == "person_departed":
             active = self._active
             matched = (
-                active is not None
-                and active.trigger_event_id == f"frigate:{decision.event_id}"
+                active is not None and active.trigger_event_id == f"frigate:{decision.event_id}"
             )
             self.event_bus.emit(
                 "person_departed",

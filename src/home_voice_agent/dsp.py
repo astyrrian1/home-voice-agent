@@ -188,11 +188,7 @@ class LeadingSilenceTrimmer:
             del self._buf[: self._frame_bytes]
             if pcm16_rms(frame) >= self._rms_threshold:
                 self._passthrough = True
-                tail = (
-                    self._held[-self._lookback_frames :]
-                    if self._lookback_frames > 0
-                    else []
-                )
+                tail = self._held[-self._lookback_frames :] if self._lookback_frames > 0 else []
                 self._held.clear()
                 rem = bytes(self._buf)
                 self._buf.clear()

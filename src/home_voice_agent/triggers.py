@@ -304,10 +304,9 @@ class FrigateMqttListener:
                             retain=True,
                         )
                         wait_for_publish = getattr(info, "wait_for_publish", None)
-                        if (
-                            getattr(info, "rc", mqtt.MQTT_ERR_SUCCESS) == mqtt.MQTT_ERR_SUCCESS
-                            and callable(wait_for_publish)
-                        ):
+                        if getattr(
+                            info, "rc", mqtt.MQTT_ERR_SUCCESS
+                        ) == mqtt.MQTT_ERR_SUCCESS and callable(wait_for_publish):
                             await asyncio.to_thread(wait_for_publish, timeout=0.5)
             with contextlib.suppress(Exception):
                 client.loop_stop()

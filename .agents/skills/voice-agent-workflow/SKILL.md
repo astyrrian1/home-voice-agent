@@ -8,7 +8,7 @@ description: >-
 
 # Home Voice Agent — Mandatory Workflow & Normal Procedures
 
-Read this skill before making non-trivial edits in `home-voice-agent`. Companion skills:
+Read this skill and the normative [`decisions.md`](decisions.md) table before making non-trivial edits in `home-voice-agent`. Companion skills:
 - [`voice-agent-benchmark`](../voice-agent-benchmark/SKILL.md) — controlled E2E / Corpus v2 / leaderboard procedure
 - [`voice-agent-ops`](../voice-agent-ops/SKILL.md) — container builds, Quadlet hardening, single-KFD GPU safety & zone canaries
 

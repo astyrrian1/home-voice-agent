@@ -848,7 +848,7 @@ def test_post_notify_idle_speaks_time_of_day_goodbye_while_door_open_skips_it() 
 
             # Door open AFTER a visitor conversation winds down gracefully with a contextual goodbye
             ha.door_open = False
-            ha.door_cooldown_until_monotonic = 0.0
+            ha.door_cooldown_until_monotonic = 0.0  # type: ignore[attr-defined]
             spoken_inputs.clear()
             assert await orch.handle_button_press(event_id="ring-gb-3") is True
             orch.mark_greeting_playback_finished_for_test()
@@ -1135,7 +1135,10 @@ def test_snapshot_prefer_ha_proxy_ordering_and_fallback() -> None:
                 loom=object(),  # type: ignore[arg-type]
                 go2rtc=bridge,  # type: ignore[arg-type]
             )
-            got = await orch._fetch_session_snapshot_for_zone(bridge, orch.resolve_zone(None))
+            got = await orch._fetch_session_snapshot_for_zone(
+                bridge,  # type: ignore[arg-type]
+                orch.resolve_zone(None),
+            )
             assert got == expected_snap
             assert calls == expected_calls
 
@@ -1149,7 +1152,10 @@ def test_snapshot_prefer_ha_proxy_ordering_and_fallback() -> None:
             loom=object(),  # type: ignore[arg-type]
             go2rtc=bridge,  # type: ignore[arg-type]
         )
-        got = await orch._fetch_session_snapshot_for_zone(bridge, orch.resolve_zone(None))
+        got = await orch._fetch_session_snapshot_for_zone(
+            bridge,  # type: ignore[arg-type]
+            orch.resolve_zone(None),
+        )
         assert got == b"bridge-jpeg"
         assert calls == ["ha", "bridge"]
 

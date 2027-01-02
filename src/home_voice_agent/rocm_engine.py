@@ -437,7 +437,9 @@ class RocmConversationEngine(LoomConversationEngine):
                                     fallback_purpose=fallback_purpose,
                                 )
                             )
-                            if (early_notif is not None or early_end) and on_inline_tool is not None:
+                            if (
+                                early_notif is not None or early_end
+                            ) and on_inline_tool is not None:
                                 on_inline_tool(early_notif, early_end)
                             if stripped_tool_buf != clause_buf:
                                 clause_buf = stripped_tool_buf

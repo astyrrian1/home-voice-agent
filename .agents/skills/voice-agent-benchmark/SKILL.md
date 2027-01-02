@@ -9,7 +9,7 @@ description: >-
 
 # Home Voice Agent — Controlled Benchmarking & Leaderboard Standard
 
-Authoritative specification: [`docs/benchmarks/STANDARD.md`](../../../docs/benchmarks/STANDARD.md). This skill is modeled after AMD Loom's benchmark methodology: reproducible, isolated, honest, and verified by CI.
+Authoritative specification: [`docs/benchmarks/STANDARD.md`](../../../docs/benchmarks/STANDARD.md) and [`decisions.md`](../voice-agent-workflow/decisions.md). This skill is modeled after AMD Loom's benchmark methodology: reproducible, isolated, honest, and verified by CI.
 
 ## 1. Mandatory Update Triggers
 
@@ -20,7 +20,7 @@ Re-run affected controlled benchmarks and regenerate the leaderboard for any run
 - Audio DSP / front-end (`src/home_voice_agent/{dsp,aec,vad}.py`, `native/`)
 - Benchmark / eval harnesses (`scripts/*bench*`, `scripts/*eval*`)
 
-For strictly hermetic edits (comments, typing, logging with zero runtime effect), document the justification in the commit message and PR body, and still pass `make bench-check` and `make check`.
+For strictly hermetic edits (comments, typing, logging with zero runtime effect), include `[bench-hermetic: <reason>]` in the PR description or commit message (enforced by CI via `scripts/check_pr_benchmark_gate.py`), and still pass `make bench-check` and `make check`. Log every kept, reverted, parked, or baseline experiment in `docs/benchmarks/decisions.jsonl`.
 
 ## 2. Apples-to-Apples Rules (Never Compromise)
 

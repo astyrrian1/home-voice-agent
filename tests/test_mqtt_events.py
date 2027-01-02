@@ -175,7 +175,7 @@ def test_mqtt_event_publisher_qos_latest_and_text_stripping() -> None:
     bus = EventBus()
     bus.add_sink(pub.handle_event)
 
-    free_text_payload = {key: f"sample-{key}" for key in FREE_TEXT_KEYS}
+    free_text_payload: dict[str, Any] = {key: f"sample-{key}" for key in FREE_TEXT_KEYS}
     free_text_payload.update(
         {
             "reason": "physical_button_edge",
@@ -334,7 +334,7 @@ def test_frigate_mqtt_listener_lwt_publish_safety_and_publish_only_mode(
         created.append(c)
         return c
 
-    monkeypatch.setattr(triggers_mod.mqtt, "Client", _fake_factory)
+    monkeypatch.setattr(triggers_mod.mqtt, "Client", _fake_factory)  # type: ignore[attr-defined]
 
     async def _noop(_payload: dict[str, Any]) -> None:
         return None
@@ -431,7 +431,7 @@ def test_app_lifespan_registers_mqtt_sink_only_when_enabled(
         created.append(c)
         return c
 
-    monkeypatch.setattr(triggers_mod.mqtt, "Client", _fake_factory)
+    monkeypatch.setattr(triggers_mod.mqtt, "Client", _fake_factory)  # type: ignore[attr-defined]
 
     async def _run_case(*, enabled: bool) -> list[tuple[str, str, int, bool]]:
         created.clear()
@@ -480,7 +480,7 @@ def test_app_lifespan_shutdown_publishes_session_ended_before_mqtt_teardown(
         created.append(c)
         return c
 
-    monkeypatch.setattr(triggers_mod.mqtt, "Client", _fake_factory)
+    monkeypatch.setattr(triggers_mod.mqtt, "Client", _fake_factory)  # type: ignore[attr-defined]
 
     async def _run() -> None:
         cfg = Settings(
@@ -525,7 +525,9 @@ def test_app_lifespan_shutdown_publishes_session_ended_before_mqtt_teardown(
         assert "hva/events/session_ended" in topics
         ended_idx = topics.index("hva/events/session_ended")
         offline_idx = max(
-            i for i, (t, p, _q, _r) in enumerate(fake.published) if t == "hva/status" and p == "offline"
+            i
+            for i, (t, p, _q, _r) in enumerate(fake.published)
+            if t == "hva/status" and p == "offline"
         )
         assert ended_idx < offline_idx
         ended_payload = json.loads(fake.published[ended_idx][1])
@@ -628,13 +630,13 @@ def test_orchestrator_emits_audited_lifecycle_events() -> None:
                 zone_id="front_door",
                 display_name="Front Door",
                 priority=10,
-                capabilities=("duplex", "announce"),
+                capabilities=frozenset({"duplex", "announce"}),
             ),
             VoiceZoneConfig(
                 zone_id="side_gate",
                 display_name="Side Gate",
                 priority=5,
-                capabilities=("duplex",),
+                capabilities=frozenset({"duplex"}),
                 ha_door_sensor_entity="binary_sensor.side_gate_contact",
             ),
         ]
@@ -658,7 +660,9 @@ def test_orchestrator_emits_audited_lifecycle_events() -> None:
         # door_opened (idle default zone & edge-gated non-default zone)
         await orch.handle_door_opened()
         await orch.handle_door_state_change(is_open=True, zone_id="side_gate")
-        await orch.handle_door_state_change(is_open=True, zone_id="side_gate")  # duplicate suppressed
+        await orch.handle_door_state_change(
+            is_open=True, zone_id="side_gate"
+        )  # duplicate suppressed
         side_door_events = [
             ev
             for ev in bus.recent_events(limit=50)
@@ -747,9 +751,7 @@ def test_orchestrator_emits_audited_lifecycle_events() -> None:
         )
         assert lvg_ev.data["chars"] == len("Hello, how can I help?")
         owner_ev = next(
-            ev
-            for ev in bus.recent_events(limit=50)
-            if ev.event_type == "owner_utterance_completed"
+            ev for ev in bus.recent_events(limit=50) if ev.event_type == "owner_utterance_completed"
         )
         assert owner_ev.data["chars"] == len("Please leave it by the bench.")
 

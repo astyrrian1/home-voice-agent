@@ -62,4 +62,6 @@ make bench-check    # Validate STANDARD.md metadata, leaderboard freshness, stac
 make check          # Full lint, format-check, typecheck, compile, config-check, bench-check, pytest
 ```
 
-If a change in one of the paths above is strictly hermetic (e.g., logging, comments, or typing with zero runtime latency/behavior change), note the justification explicitly in the commit message / PR description and still pass `make bench-check` and `make check`.
+If a change in one of the paths above is strictly hermetic (e.g., logging, comments, or typing with zero runtime latency/behavior change), include `[bench-hermetic: <reason>]` in the PR description or commit message so the hard CI trigger gate (`scripts/check_pr_benchmark_gate.py`) allows it, and still pass `make bench-check` and `make check`.
+
+All kept, reverted, parked, and baseline decisions must be appended to [`decisions.jsonl`](./decisions.jsonl) (validated in `scripts/check_benchmarks.py` alongside `temperature == 0.0`, `visitor_repeats >= 3`, zero leaks, and production-stack guard verdicts).

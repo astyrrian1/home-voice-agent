@@ -667,6 +667,7 @@ def test_resize_snapshot_jpeg_downscales_oversized_frames_and_prefill_uses_one_t
         buf = io.BytesIO()
         with av.open(buf, mode="w", format="image2pipe") as container:
             st = container.add_stream("mjpeg", rate=1)
+            assert isinstance(st, av.VideoStream)
             st.width, st.height, st.pix_fmt = w, h, "yuvj420p"
             for pkt in st.encode(frame):
                 container.mux(pkt)
@@ -781,7 +782,7 @@ def test_live_backchannel_jitter_buffer_respects_cushion_scale() -> None:
         async def _fake_release_aec(*_args: object, **_kwargs: object) -> None:
             return None
 
-        orch._acquire_aec = _fake_acquire_aec  # type: ignore[method-assign]
+        orch._acquire_aec = _fake_acquire_aec  # type: ignore[assignment, method-assign]
         orch._release_aec = _fake_release_aec  # type: ignore[method-assign]
 
         async def _fake_ensure_talk_drain(*_args: object, **_kwargs: object) -> bool:
@@ -800,7 +801,7 @@ def test_live_backchannel_jitter_buffer_respects_cushion_scale() -> None:
 
         import home_voice_agent.orchestrator as orch_mod
 
-        orch_mod.DoorbellSpeakerQueue = _CapturingQueue  # type: ignore[misc]
+        orch_mod.DoorbellSpeakerQueue = _CapturingQueue  # type: ignore[attr-defined]
         try:
             ok, detail = await orch._admit_duplex_session_locked(
                 zone=zone,
@@ -812,7 +813,7 @@ def test_live_backchannel_jitter_buffer_respects_cushion_scale() -> None:
             assert (ok, detail) == (False, "talk_drain_failed")
             assert captured_frames == [expected_frames]
         finally:
-            orch_mod.DoorbellSpeakerQueue = orig_cls  # type: ignore[misc]
+            orch_mod.DoorbellSpeakerQueue = orig_cls  # type: ignore[attr-defined]
             await loom.aclose()
             await go2rtc.aclose()
             await ha.aclose()
