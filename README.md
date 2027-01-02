@@ -38,7 +38,7 @@ Verified live on a unified single-KFD `loom-serve` instance (`maximum_queue_coun
 | **`loom-gemma4-cascaded`** | `10/10 N, 9/9 E` (both) · `0` leaks | **`464.6 ms`** (`450.4` clean / **`453.4`** noisy) | **`920.4 ms`** clean | `806.9 ms` | `18.5 ms` *(serial)* | **`0.0000`** | Tightest clean-speech consistency (`DRIFT_STEER 2/2`, `0` fallback claims) |
 | *Reference: `Kokoro-82M` (`END_SILENCE_MS=320`)* | — | *`~260–390 ms` post-VAD* | *`~580–710 ms`* | — | *`24–28 ms`* | — | Ultra-fast non-expressive BF16 TTS (`31–34× RT`, `39–57 ms` warm KV TTFT) |
 
-See [`docs/benchmarks/tts-and-turn-by-turn-qwen3-vs-kokoro.md`](docs/benchmarks/tts-and-turn-by-turn-qwen3-vs-kokoro.md) for the historical 4-way (`Kokoro-82M` vs. `Qwen3-TTS-0.6B` × HRX Loom vs. PyTorch ROCm) benchmark, [`docs/benchmarks/e2e-loom-vs-legacy-power-modes.md`](docs/benchmarks/e2e-loom-vs-legacy-power-modes.md) for the 55 W / 85 W / 120 W power-mode study, and [`docs/next-generation-speech-roadmap.md`](docs/next-generation-speech-roadmap.md) for `Qwen3-Omni` and `Haru-4B` status.
+See the canonical **[Benchmarks & Voice-Stack Leaderboard](docs/benchmarks/README.md)** (enforced by [`docs/benchmarks/STANDARD.md`](docs/benchmarks/STANDARD.md) and `make bench-check`) for the controlled apples-to-apples 17-config E2E evaluation ([`all-configs-e2e-eval.md`](docs/benchmarks/all-configs-e2e-eval.md)), the 48-scenario Corpus v2 stress/security report ([`corpus-v2-eval.md`](docs/benchmarks/corpus-v2-eval.md)), audio-native & cascaded stage-by-stage waterfalls, and all historical studies — including [`docs/benchmarks/tts-and-turn-by-turn-qwen3-vs-kokoro.md`](docs/benchmarks/tts-and-turn-by-turn-qwen3-vs-kokoro.md), [`docs/benchmarks/e2e-loom-vs-legacy-power-modes.md`](docs/benchmarks/e2e-loom-vs-legacy-power-modes.md), and [`docs/next-generation-speech-roadmap.md`](docs/next-generation-speech-roadmap.md) (`Qwen3-Omni` / `Haru-4B` status). For repository invariants and agent workflow skills, see [`AGENTS.md`](AGENTS.md) and [`.agents/skills/`](.agents/skills/).
 
 ---
 
@@ -167,7 +167,7 @@ home-voice-agent/
 │   └── silero_vad_v5.onnx           # SHA-256 verified Silero VAD v5 ONNX weights (MIT)
 ├── docs/
 │   ├── architecture.md              # Audio pipeline, barge-in, KV reuse & security design
-│   ├── benchmarks/                  # E2E power-mode, Kokoro/Qwen3 & TTS quant reports
+│   ├── benchmarks/                  # Canonical leaderboard (README.md), STANDARD.md & reports
 │   ├── deployment.md                # Halo AI Quadlet, go2rtc, HA & Frigate setup guide
 │   └── next-generation-speech-roadmap.md # Strix Halo + Loom speech model viability & rollout plan
 ├── compose.example.yaml             # 5-minute Docker/Podman Compose quickstart

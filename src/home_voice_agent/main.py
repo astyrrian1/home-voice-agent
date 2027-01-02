@@ -302,6 +302,9 @@ class ZoneInfo(BaseModel):
     ha_door_sensor_entity: str | None = None
     ha_camera_entity: str | None = None
     notification_prefix: str | None = None
+    llm_model: str | None = None
+    tts_model: str | None = None
+    tts_voice: str | None = None
     active: bool = False
 
 
@@ -735,9 +738,7 @@ def create_app(
         mqtt_listener = FrigateMqttListener(
             settings=cfg,
             on_event_payload=orchestrator.handle_frigate_event,
-            availability_topic=(
-                cfg.mqtt_events_availability_topic if mqtt_events_active else ""
-            ),
+            availability_topic=(cfg.mqtt_events_availability_topic if mqtt_events_active else ""),
         )
         mqtt_publisher: MqttEventPublisher | None = None
         if mqtt_events_active:

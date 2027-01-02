@@ -29,6 +29,8 @@ from .loom_engine import (
 )
 from .loom_text import (
     QWEN_BLOCK2_GATE_FRAMES,
+    adapt_omni_system_prompt,
+    is_qwen3_omni_model,
     resolve_tts_tone_routing,
     sanitize_tts_instructions,
 )
@@ -499,8 +501,7 @@ class DoorbellOrchestrator:
         if decision.kind == "person_departed":
             active = self._active
             matched = (
-                active is not None
-                and active.trigger_event_id == f"frigate:{decision.event_id}"
+                active is not None and active.trigger_event_id == f"frigate:{decision.event_id}"
             )
             self.event_bus.emit(
                 "person_departed",
@@ -712,6 +713,7 @@ class DoorbellOrchestrator:
                     snapshot_jpeg=snap,
                     environment_context=self.ha.build_environment_context_note(),
                     extra_context=context,
+                    llm_model_override=(zone.llm_model or None),
                 )
                 spoken_text = sanitize_tts_text(spoken_text)[:MAX_TTS_CHARS]
                 if not spoken_text:
@@ -787,10 +789,16 @@ class DoorbellOrchestrator:
                     if zone.tts_supports_instructions is None
                     else zone.tts_supports_instructions
                 )
+                global_tts_model = (
+                    (self.settings.loom_tts_model.strip() or self.loom.tts_model_id)
+                    if self.settings.inference_backend == "loom"
+                    else self.loom.tts_model_id
+                )
+                tts_model_overridden = bool(zone.tts_model and zone.tts_model != global_tts_model)
                 voice_override, atempo_override = resolve_tts_tone_routing(
                     tone_key,
                     supports_instructions=supports_instructions,
-                    tone_voices=self.settings.loom_tts_tone_voices,
+                    tone_voices={} if tts_model_overridden else self.settings.loom_tts_tone_voices,
                     tone_atempo=self.settings.loom_tts_tone_atempo,
                     base_voice=(zone.tts_voice or None),
                     base_atempo=zone.tts_atempo,
@@ -804,6 +812,7 @@ class DoorbellOrchestrator:
                     voice_override=voice_override,
                     atempo_override=atempo_override,
                     supports_instructions_override=zone.tts_supports_instructions,
+                    tts_model_override=(zone.tts_model or None),
                 )
                 if not ok or _is_cancelled():
                     return AnnounceResult(
@@ -1008,16 +1017,15 @@ class DoorbellOrchestrator:
                 voice_override=(session.zone.tts_voice or None),
                 atempo_override=session.zone.tts_atempo,
                 supports_instructions_override=session.zone.tts_supports_instructions,
+                tts_model_override=(session.zone.tts_model or None),
             )
             if ok:
                 session.speaker_queue.flush_generation_tail(generation_id=generation_id)
                 if not session.context.messages:
-                    session.context.messages.append(
-                        {
-                            "role": "system",
-                            "content": build_system_prompt(session.context, settings=self.settings),
-                        }
-                    )
+                    sys_prompt = build_system_prompt(session.context, settings=self.settings)
+                    if is_qwen3_omni_model(session.context.llm_model):
+                        sys_prompt = adapt_omni_system_prompt(sys_prompt)
+                    session.context.messages.append({"role": "system", "content": sys_prompt})
                 if session.context.messages[-1]["role"] != "user":
                     session.context.messages.append(
                         {"role": "user", "content": "[Household response selected]"}
@@ -1401,6 +1409,8 @@ class DoorbellOrchestrator:
             session_id=session_id,
             zone_id=zone.zone_id,
             prompt_overlay_text=self._load_zone_prompt_overlay(zone),
+            llm_model=zone.llm_model or "",
+            tts_model=zone.tts_model or "",
             tts_voice=zone.tts_voice or "",
             tts_instructions=sanitize_tts_instructions(zone.tts_instructions or ""),
             tts_atempo=zone.tts_atempo,
@@ -1431,7 +1441,7 @@ class DoorbellOrchestrator:
                 session.turn_task = asyncio.create_task(
                     self._run_live_vision_greeting(session, gen1)
                 )
-            elif self._cached_greeting_pcm24k:
+            elif self._cached_greeting_pcm24k and not zone.tts_model and not zone.tts_voice:
                 queue.enqueue_pcm24k(self._cached_greeting_pcm24k, generation_id=gen1)
                 queue.flush_generation_tail(generation_id=gen1)
             else:
@@ -1733,10 +1743,17 @@ class DoorbellOrchestrator:
                 voice_override=(session.zone.tts_voice or None),
                 atempo_override=session.zone.tts_atempo,
                 supports_instructions_override=session.zone.tts_supports_instructions,
+                tts_model_override=(session.zone.tts_model or None),
             )
             session.speaker_queue.flush_generation_tail(generation_id=gen_id)
             # Self-heal greeting cache from the first completed live greeting synthesis
-            if ok and collected and not self._cached_greeting_pcm24k:
+            if (
+                ok
+                and collected
+                and not self._cached_greeting_pcm24k
+                and not session.zone.tts_model
+                and not session.zone.tts_voice
+            ):
                 self._cached_greeting_pcm24k = b"".join(collected)
                 LOGGER.info(
                     "Populated greeting cache from live fallback (%d bytes)",
@@ -2261,6 +2278,7 @@ class DoorbellOrchestrator:
                     voice_override=(session.zone.tts_voice or None),
                     atempo_override=session.zone.tts_atempo,
                     supports_instructions_override=session.zone.tts_supports_instructions,
+                    tts_model_override=(session.zone.tts_model or None),
                 )
                 if ok:
                     if (

@@ -8,7 +8,7 @@ MYPY_CMD ?= $(if $(UV),$(UV) run --extra dev mypy,$(PYTHON) -m mypy)
 PYTHONPATH_ENV := PYTHONPATH=$(CURDIR)/src:$(CURDIR)/scripts
 NATIVE_BIN ?= build/doorbell-webrtc-apm-worker
 
-.PHONY: sync check lint format format-check typecheck compile config-check test voice-lab voice-bench e2e-bench calibrate-aec-delay build-native
+.PHONY: sync check lint format format-check typecheck compile config-check bench-render bench-check test voice-lab voice-bench e2e-bench calibrate-aec-delay build-native
 
 sync:
 	@if [ -z "$(UV)" ]; then \
@@ -17,7 +17,7 @@ sync:
 	fi
 	$(UV) sync --extra dev
 
-check: lint format-check typecheck compile config-check test
+check: lint format-check typecheck compile config-check bench-check test
 
 lint:
 	$(RUFF_CMD) check src tests scripts
@@ -38,8 +38,14 @@ compile:
 config-check:
 	$(PYTHONPATH_ENV) $(PYTHON_RUN) -c "import json, pathlib, tomllib; json.loads(pathlib.Path('locks/loom-models.json').read_text()); json.loads(pathlib.Path('locks/rocm-models.json').read_text()); tomllib.loads(pathlib.Path('prompts/utterances.toml').read_text()); from home_voice_agent.loom_lock import load_loom_lock; from home_voice_agent.rocm_lock import load_rocm_lock; load_loom_lock('locks/loom-models.json'); load_rocm_lock('locks/rocm-models.json'); from home_voice_agent.prompts import load_prompt_catalog; cat = load_prompt_catalog(); assert cat.system_prompt_template and cat.greeting_default"
 
+bench-render:
+	$(PYTHONPATH_ENV) $(PYTHON_RUN) scripts/render_benchmark_leaderboard.py --write
+
+bench-check:
+	$(PYTHONPATH_ENV) $(PYTHON_RUN) scripts/check_benchmarks.py
+
 test:
-	$(PYTHONPATH_ENV) $(PYTEST_CMD) -rs -W error::UserWarning tests
+	$(PYTHONPATH_ENV) $(PYTEST_CMD) -rs -W error::UserWarning -W ignore::starlette.exceptions.StarletteDeprecationWarning tests
 
 voice-lab:
 	$(PYTHONPATH_ENV) $(PYTEST_CMD) -q tests/test_full_duplex_lab.py

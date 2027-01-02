@@ -94,9 +94,13 @@ files = ["src/home_voice_agent", "scripts", "tests"]
 module = [
   "aiortc.*",
   "av.*",
+  "kokoro.*",
+  "misaki.*",
   "onnxruntime.*",
   "onvif.*",
   "paho.*",
+  "PIL.*",
+  "torch.*",
   "yaml.*",
   "zeep.*",
 ]

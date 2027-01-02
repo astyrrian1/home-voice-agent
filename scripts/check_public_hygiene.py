@@ -49,6 +49,18 @@ CONTENT_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
         "bearer_token",
         re.compile(r"\bBearer\s+[A-Za-z0-9._-]{20,}"),
     ),
+    (
+        "macos_home_path",
+        re.compile(r"/Users/[A-Za-z0-9._-]+/"),
+    ),
+    (
+        "linux_home_path",
+        re.compile(r"/home/[A-Za-z0-9._-]+/"),
+    ),
+    (
+        "tmp_lockfile_path",
+        re.compile(r"/tmp/[A-Za-z0-9._-]+\.lock\b"),
+    ),
 )
 
 _SELF_PATH = Path(__file__).resolve()

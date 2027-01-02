@@ -1,5 +1,15 @@
 # Gemma-4-E4B-it Native Audio Encoder (`gemma4a`) on HRX Loom: Optimization & Full E2E Evaluation
 
+<!-- benchmark-meta
+benchmark_id: gemma4a-audio-loom-eval
+status: historical-study
+generated_at: 2026-12-31
+hardware: AMD Strix Halo (gfx1151, 128 GB unified RAM)
+runtime_invariant: staging loom-serve-audio vs live :13320/:13321
+raw_json: none
+harness: scripts/run_e2e_doorbell_bench.py
+-->
+
 Status: **Published (`a59ac7a`) & approved for Phase 1 live canary on `:13321`** (`OPT_LEVEL=9` `q8v3` mixed `BK=64`: **`8.397 ms`** 6-rep warm HAL `5 s`, **`3.69×` faster** than ROCm `llama.cpp` `b1328` warm `31.0 ms`; exact Suite B `real_speech=9/10`, `ambient_NO_SPEECH=5/9`).
 
 ## Repository Provenance (Clean Git Worktrees)

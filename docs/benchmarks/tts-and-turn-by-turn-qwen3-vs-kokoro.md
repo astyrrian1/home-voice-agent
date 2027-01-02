@@ -1,5 +1,15 @@
 # Controlled Turn-by-Turn Performance Benchmark: `Kokoro-82M` vs. `Qwen3-TTS-12Hz-0.6B` on AMD HRX Loom vs. PyTorch ROCm
 
+<!-- benchmark-meta
+benchmark_id: tts-and-turn-by-turn-qwen3-vs-kokoro
+status: historical-study
+generated_at: 2026-12-30
+hardware: AMD Strix Halo (gfx1151, 124 GiB unified RAM)
+runtime_invariant: legacy split loom-serve vs PyTorch ROCm
+raw_json: tts-and-turn-by-turn-qwen3-vs-kokoro.json
+harness: scripts/bench_kokoro_loom_vs_rocm_e2e.py
+-->
+
 **Platform:** AMD Ryzen AI Max+ 395 w/ Radeon 8060S Graphics (`gfx1151`, 124 GiB unified memory, Linux kernel `7.3.4+rex-amd64`, `power_dpm_force_performance_level=auto`, PyTorch ROCm `2.14.1+debian` / `2.15.0+rocm10.1.0`, `hrx-loom 0.3.1.dev0`)  
 **Machine-Readable Receipts:** [`tts-and-turn-by-turn-qwen3-vs-kokoro.json`](tts-and-turn-by-turn-qwen3-vs-kokoro.json)  
 **Controlled 1:1 Kokoro Loom vs. ROCm E2E Study (Latest `prefetch`):** [`kokoro-loom-vs-rocm-1to1.md`](kokoro-loom-vs-rocm-1to1.md)  

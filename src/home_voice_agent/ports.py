@@ -202,6 +202,7 @@ class VoiceEngine(Protocol):
         snapshot_jpeg: bytes | None = None,
         environment_context: str = "",
         extra_context: str = "",
+        llm_model_override: str | None = None,
     ) -> str: ...
 
     async def synthesize_greeting_pcm24k(self, text: str | None = None) -> bytes: ...
@@ -218,6 +219,7 @@ class VoiceEngine(Protocol):
         voice_override: str | None = None,
         atempo_override: float | None = None,
         supports_instructions_override: bool | None = None,
+        tts_model_override: str | None = None,
     ) -> bool: ...
 
     async def run_live_vision_greeting(

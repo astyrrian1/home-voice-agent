@@ -116,7 +116,7 @@ def _wait_http_models(port: int, needle: str, timeout_s: float = 90.0) -> str:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/models", timeout=2.0) as resp:
                 if resp.status == 200:
-                    raw = resp.read().decode("utf-8", errors="replace")
+                    raw: str = resp.read().decode("utf-8", errors="replace")
                     if not needle or needle.lower() in raw.lower():
                         return raw
         except Exception:
@@ -243,7 +243,7 @@ async def _run_e2e_worker(
             loom_tts_model=tts_model,
             loom_tts_voice=tts_voice,
             loom_tts_speed=tts_speed,
-            llm_temperature=0.0,
+            loom_llm_temperature=0.0,
         )
         engine: Any = LoomConversationEngine(settings=cfg, lock=load_loom_lock(cfg.loom_lock_path))
     else:
@@ -256,7 +256,7 @@ async def _run_e2e_worker(
             rocm_speech_url=stt_url,
             loom_tts_voice=tts_voice,
             loom_tts_speed=tts_speed,
-            llm_temperature=0.0,
+            loom_llm_temperature=0.0,
         )
         lock = load_rocm_lock(cfg.rocm_lock_path)
         engine = RocmConversationEngine(settings=cfg, lock=lock)
@@ -707,14 +707,14 @@ def run_host_benchmark(args: argparse.Namespace) -> None:
     min_cos = 1.0
     max_mad = 0
     dur_diffs: list[float] = []
-    for key, p_pref in iso_ref_pcm["loom_prefetch"].items():
-        p_gen = iso_ref_pcm["loom_generator_conv"][key]
-        ex, cos, mad = _pcm_cosine_and_mad(p_pref, p_gen)
+    for key, p_pref_bytes in iso_ref_pcm["loom_prefetch"].items():
+        p_gen_bytes = iso_ref_pcm["loom_generator_conv"][key]
+        ex, cos, mad = _pcm_cosine_and_mad(p_pref_bytes, p_gen_bytes)
         if ex:
             exact_cnt += 1
         min_cos = min(min_cos, cos)
         max_mad = max(max_mad, mad)
-        st_pref = _pcm_stats(p_pref)
+        st_pref = _pcm_stats(p_pref_bytes)
         st_rocm = _pcm_stats(iso_ref_pcm["rocm_bf16"][key])
         dur_diffs.append(abs(st_pref["duration_s"] - st_rocm["duration_s"]))
 

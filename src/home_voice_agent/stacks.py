@@ -88,11 +88,7 @@ class ResolvedStackSummary(BaseModel):
 
 
 def _validate_no_secret_keys(mapping: dict[str, Any], source_label: str) -> None:
-    forbidden = [
-        str(k)
-        for k in mapping
-        if str(k).strip().lower() in FORBIDDEN_STACK_SECRET_KEYS
-    ]
+    forbidden = [str(k) for k in mapping if str(k).strip().lower() in FORBIDDEN_STACK_SECRET_KEYS]
     if forbidden:
         joined = ", ".join(sorted(forbidden))
         raise ValueError(
@@ -126,12 +122,16 @@ def _load_single_stack_file(path: Path, expected_id: str | None = None) -> Stack
     if not STACK_ID_RE.fullmatch(stack_id):
         raise ValueError(f"Invalid stack_id {stack_id!r} in {path}")
     if expected_id is not None and stack_id != expected_id:
-        raise ValueError(f"Stack file {path} declares stack_id={stack_id!r}, expected {expected_id!r}")
+        raise ValueError(
+            f"Stack file {path} declares stack_id={stack_id!r}, expected {expected_id!r}"
+        )
     raw["stack_id"] = stack_id
     return StackProfileSpec.model_validate(raw)
 
 
-def _merge_stack_specs(base: StackProfileSpec, overlay_raw: dict[str, Any], source_label: str) -> StackProfileSpec:
+def _merge_stack_specs(
+    base: StackProfileSpec, overlay_raw: dict[str, Any], source_label: str
+) -> StackProfileSpec:
     _validate_no_secret_keys(overlay_raw, source_label)
     merged = base.model_dump()
     overlay_defaults = overlay_raw.get("defaults")
@@ -149,7 +149,13 @@ def _merge_stack_specs(base: StackProfileSpec, overlay_raw: dict[str, Any], sour
         merged_caps.update(overlay_caps)
         merged["capabilities"] = merged_caps
 
-    for field in ("display_name", "description", "inference_backend", "maturity", "estimated_gtt_gb"):
+    for field in (
+        "display_name",
+        "description",
+        "inference_backend",
+        "maturity",
+        "estimated_gtt_gb",
+    ):
         if field in overlay_raw and overlay_raw[field] is not None:
             merged[field] = overlay_raw[field]
     return StackProfileSpec.model_validate(merged)

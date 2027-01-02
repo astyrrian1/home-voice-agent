@@ -331,7 +331,9 @@ class EventBus:
             try:
                 sink(event)
             except Exception:
-                LOGGER.warning("EventBus sink %r raised on %s", sink, event.event_type, exc_info=True)
+                LOGGER.warning(
+                    "EventBus sink %r raised on %s", sink, event.event_type, exc_info=True
+                )
         return event
 
     def record_session_started(

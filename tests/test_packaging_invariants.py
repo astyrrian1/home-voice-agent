@@ -115,6 +115,8 @@ def test_no_instance_specific_addresses_hosts_or_private_lan_ips_in_repo() -> No
         re.compile(r"pixel_" + r"11_pro", re.IGNORECASE),
         re.compile(r"qolsys_" + r"panel", re.IGNORECASE),
         re.compile(r"/Users/[A-Za-z0-9._-]+"),
+        re.compile(r"/home/[A-Za-z0-9._-]+/"),
+        re.compile(r"/tmp/[A-Za-z0-9._-]+\.lock\b"),
     )
     for path in candidate_paths:
         if not path.is_file() or path == Path(__file__).resolve():
