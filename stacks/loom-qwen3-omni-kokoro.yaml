@@ -1,0 +1,26 @@
+stack_id: loom-qwen3-omni-kokoro
+display_name: "Loom Qwen3-Omni Thinker + Kokoro-82M GPU"
+description: "Qwen3-Omni-30B-A3B Thinker (AuT audio + Vision + MoE tools) paired with ultra-fast Kokoro-82M GPU synthesis."
+inference_backend: loom
+maturity: experimental
+estimated_gtt_gb: 20.8
+capabilities:
+  audio_input: true
+  native_audio_output: false
+  full_duplex_ws: false
+  vision: true
+  native_tools: true
+  parallel_stt_audit: true
+  custom_voice_tts: false
+defaults:
+  inference_backend: loom
+  loom_speech_url: "http://127.0.0.1:13320"
+  loom_llm_url: "http://127.0.0.1:13321"
+  loom_tts_url: "http://127.0.0.1:13320"
+  loom_llm_model: "qwen3-omni-thinker"
+  loom_tts_model: "kokoro-82m"
+  loom_tts_voice: "am_michael"
+  loom_tts_supports_instructions: false
+  loom_audio_input_enabled: true
+  loom_audio_trim_silence: true
+  loom_vision_enabled: true

@@ -1,0 +1,27 @@
+stack_id: loom-qwen35-4b-cascaded
+display_name: "Loom Cascaded (Granite CTC + Qwen3.5-4B + Qwen3-TTS Base Q4)"
+description: "Granite-470M-TurboCTC transcribes visitor audio for Qwen3.5-4B (vision + text, co-resident Frigate VLM slot), paired with Qwen3-TTS base-q4-c16-p4."
+inference_backend: loom
+maturity: experimental
+estimated_gtt_gb: 6.5
+capabilities:
+  audio_input: false
+  native_audio_output: false
+  full_duplex_ws: false
+  vision: true
+  native_tools: true
+  parallel_stt_audit: true
+  custom_voice_tts: true
+defaults:
+  inference_backend: loom
+  loom_speech_url: "http://127.0.0.1:13320"
+  loom_llm_url: "http://127.0.0.1:13324"
+  loom_tts_url: "http://127.0.0.1:13320"
+  loom_stt_model: "ibm-granite/granite-speech-5.0-470m-turboctc"
+  loom_llm_model: "Qwen/Qwen3.5-4B"
+  loom_tts_model: "Qwen/Qwen3-TTS-12Hz-1.7B"
+  loom_tts_voice: "reference"
+  loom_tts_supports_instructions: false
+  loom_audio_input_enabled: false
+  loom_audio_trim_silence: true
+  loom_vision_enabled: true

@@ -167,3 +167,38 @@ def test_v1_stack_and_healthz_expose_public_stack_metadata_without_urls() -> Non
         assert "loom-haru4b-duplex" in body["available_stacks"]
         assert "http://" not in st.text
         assert "ws://" not in st.text
+
+
+def test_exhaustive_voice_stack_profiles_load_cleanly() -> None:
+    expected = {
+        "loom-gemma4-audio",
+        "loom-gemma4-cascaded",
+        "loom-gemma4-audio-omni-speech",
+        "loom-qwen3-omni-thinker-hybrid",
+        "loom-qwen3-omni-cascaded",
+        "loom-qwen3-omni-speech",
+        "loom-qwen35-4b-cascaded",
+        "loom-qwen4-35b-cascaded",
+        "loom-gemma4-audio-tts-custom-q4",
+        "loom-qwen3-omni-tts-custom-q4",
+        "loom-gemma4-audio-tts-base-q8",
+        "loom-qwen3-omni-tts-base-q8",
+        "loom-gemma4-audio-kokoro",
+        "loom-qwen3-omni-kokoro",
+        "loom-gemma4-cascaded-qwen3-asr",
+        "loom-gemma4-cascaded-moonshine",
+    }
+    ids = set(list_stack_ids())
+    assert expected <= ids
+    for stack_id in sorted(expected):
+        cfg = Settings(passive_mode=True, stack_profile=stack_id)
+        assert cfg.stack_profile == stack_id
+        spec = load_stack_profile(stack_id)
+        if stack_id == "loom-qwen4-35b-cascaded":
+            assert spec.capabilities.vision is False
+            assert cfg.loom_vision_enabled is False
+        if "kokoro" in stack_id:
+            assert cfg.loom_tts_model == "kokoro-82m"
+            assert cfg.loom_tts_supports_instructions is False
+        if "custom-q4" in stack_id:
+            assert cfg.loom_tts_supports_instructions is True

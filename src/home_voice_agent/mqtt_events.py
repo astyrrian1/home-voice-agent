@@ -51,9 +51,7 @@ class MqttPublisherProtocol(Protocol):
 def _strip_free_text(value: Any) -> Any:
     if isinstance(value, dict):
         return {
-            k: _strip_free_text(v)
-            for k, v in value.items()
-            if str(k).lower() not in FREE_TEXT_KEYS
+            k: _strip_free_text(v) for k, v in value.items() if str(k).lower() not in FREE_TEXT_KEYS
         }
     if isinstance(value, (list, tuple)):
         return [_strip_free_text(item) for item in value]

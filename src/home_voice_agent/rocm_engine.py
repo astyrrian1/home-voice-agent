@@ -29,7 +29,7 @@ from .loom_text import (
     sanitize_tts_text,
 )
 from .metrics import AgentMetrics
-from .prompts import CONCIERGE_TOOLS, build_system_prompt, load_prompt_catalog
+from .prompts import CONCIERGE_TOOLS, load_prompt_catalog
 from .rocm_lock import RocmLockfile
 from .settings import Settings
 
@@ -100,9 +100,7 @@ class RocmConversationEngine(LoomConversationEngine):
         """Warm llama-server's pinned KV slot with system prompt + tools + porch camera snapshot."""
         catalog = load_prompt_catalog(settings=self.settings)
         if not ctx.messages:
-            ctx.messages.append(
-                {"role": "system", "content": build_system_prompt(ctx, settings=self.settings)}
-            )
+            ctx.messages.append({"role": "system", "content": self._build_system_prompt(ctx)})
 
         env_note = ctx.environment_context.strip()
         env_prefix = (
@@ -126,7 +124,7 @@ class RocmConversationEngine(LoomConversationEngine):
         resp = await client.post(
             f"{self.settings.rocm_llm_url.rstrip('/')}/v1/chat/completions",
             json={
-                "model": self.llm_model_id,
+                "model": self._effective_llm_model(ctx),
                 "messages": prefill_messages,
                 "tools": CONCIERGE_TOOLS,
                 "temperature": 0.1,
@@ -161,7 +159,7 @@ class RocmConversationEngine(LoomConversationEngine):
         b64_img = base64.b64encode(snapshot_jpeg).decode("ascii")
         client = self._get_client()
         req_payload: dict[str, Any] = {
-            "model": self.llm_model_id,
+            "model": self._effective_llm_model(ctx),
             "messages": [
                 {
                     "role": "user",
@@ -234,24 +232,23 @@ class RocmConversationEngine(LoomConversationEngine):
         voice_override: str | None = None,
         atempo_override: float | None = None,
         supports_instructions_override: bool | None = None,
+        tts_model_override: str | None = None,
     ) -> bool:
         cleaned = sanitize_tts_text(text)
         if not cleaned or is_cancelled():
             return False
         if on_tts_clause_start is not None:
             on_tts_clause_start(cleaned, generation_id)
+        target_model = (tts_model_override or "").strip() or self.tts_model_id
         tts_input = cleaned
-        if (
-            "kokoro" not in self.tts_model_id.lower()
-            and self.settings.loom_tts_phonetic_replacements
-        ):
+        if "kokoro" not in target_model.lower() and self.settings.loom_tts_phonetic_replacements:
             tts_input = apply_phonetic_replacements(
                 tts_input,
                 self.settings.loom_tts_phonetic_replacements,
             )
         voice = (voice_override or "").strip() or self.settings.loom_tts_voice
         payload: dict[str, Any] = {
-            "model": self.tts_model_id,
+            "model": target_model,
             "input": tts_input,
             "voice": voice,
             "response_format": "pcm",
@@ -272,9 +269,7 @@ class RocmConversationEngine(LoomConversationEngine):
         effective_atempo = (
             self.settings.loom_tts_atempo if atempo_override is None else atempo_override
         )
-        use_atempo = (
-            abs(effective_atempo - 1.0) > 1e-3 and "kokoro" not in self.tts_model_id.lower()
-        )
+        use_atempo = abs(effective_atempo - 1.0) > 1e-3 and "kokoro" not in target_model.lower()
         tempo_filter = Pcm24kTempoFilter(effective_atempo) if use_atempo else None
         silence_trimmer = LeadingSilenceTrimmer()
 
@@ -365,6 +360,7 @@ class RocmConversationEngine(LoomConversationEngine):
                     voice_override=voice_override,
                     atempo_override=atempo_override,
                     supports_instructions_override=ctx.tts_supports_instructions,
+                    tts_model_override=(ctx.tts_model or None),
                 )
                 if not ok and is_cancelled():
                     return False
@@ -377,7 +373,7 @@ class RocmConversationEngine(LoomConversationEngine):
                 "POST",
                 f"{self.settings.rocm_llm_url.rstrip('/')}/v1/chat/completions",
                 json={
-                    "model": self.llm_model_id,
+                    "model": self._effective_llm_model(ctx),
                     "messages": adapted_messages,
                     "tools": CONCIERGE_TOOLS,
                     "temperature": 0.3,
@@ -441,7 +437,9 @@ class RocmConversationEngine(LoomConversationEngine):
                                     fallback_purpose=fallback_purpose,
                                 )
                             )
-                            if (early_notif is not None or early_end) and on_inline_tool is not None:
+                            if (
+                                early_notif is not None or early_end
+                            ) and on_inline_tool is not None:
                                 on_inline_tool(early_notif, early_end)
                             if stripped_tool_buf != clause_buf:
                                 clause_buf = stripped_tool_buf
@@ -463,8 +461,15 @@ class RocmConversationEngine(LoomConversationEngine):
                             )
                             if clause is None:
                                 break
+                            sanitized_clause = (
+                                self._sanitize_model_reply(clause, ctx=ctx)
+                                if not emitted_any_clause
+                                else clause
+                            )
+                            if not sanitized_clause:
+                                continue
                             emitted_any_clause = True
-                            tts_queue.put_nowait(clause)
+                            tts_queue.put_nowait(sanitized_clause)
 
                     for tc in delta.get("tool_calls") or []:
                         if not isinstance(tc, dict):

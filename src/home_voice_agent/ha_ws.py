@@ -789,11 +789,7 @@ class HomeAssistantBridge:
                 tag = str(data.get("tag") or "").strip()
                 if not tag.startswith("doorbell_ai_") or not reply_text:
                     return
-                session_id = (
-                    tag.removeprefix("doorbell_ai_")
-                    .removesuffix("_notify")
-                    .strip()
-                )
+                session_id = tag.removeprefix("doorbell_ai_").removesuffix("_notify").strip()
                 if not session_id:
                     return
                 self._schedule_callback(

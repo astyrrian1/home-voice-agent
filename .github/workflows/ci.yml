@@ -24,11 +24,17 @@ jobs:
             g++ \
             git \
             libwebrtc-audio-processing-dev \
+            make \
             nlohmann-json3-dev \
             pkg-config
           rm -rf /var/lib/apt/lists/*
 
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Mark workspace as git safe.directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Build and smoke-test C++17 WebRTC APM worker
         run: make build-native
@@ -40,7 +46,16 @@ jobs:
         run: uv sync --locked --extra dev --python /usr/local/bin/python3
 
       - name: Check public repository hygiene
-        run: python scripts/check_public_hygiene.py
+        run: uv run --extra dev python scripts/check_public_hygiene.py
+
+      - name: Verify benchmark standard, decisions log, and leaderboard freshness
+        run: uv run --extra dev python scripts/check_benchmarks.py
+
+      - name: Enforce benchmark update on runtime trigger paths
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: uv run --extra dev python scripts/check_pr_benchmark_gate.py --base-ref "origin/${{ github.base_ref }}" --pr-body-env PR_BODY
 
       - name: Run lint, format, mypy, config-check, and test suite
         run: make check

@@ -1,5 +1,15 @@
 # Qwen3-TTS-12Hz 1.7B Talker: Planar `Q4_1-32` vs `Q8-32` Evaluation
 
+<!-- benchmark-meta
+benchmark_id: qwen3-tts-q4-vs-q8
+status: historical-study
+generated_at: 2026-12-31
+hardware: AMD Strix Halo (gfx1151, 128 GB unified RAM)
+runtime_invariant: single-KFD loom-serve-unified (maximum_queue_count=1)
+raw_json: none
+harness: external-qwen3-tts-loom-eval
+-->
+
 Status: **Promoted to live `:13320` (`base-q4`)** after listening review of paired real-corpus WAVs. Historical evaluation gate notes are preserved below; rollback is a one-line preset revert (`base-q4` → `base-q8`) in the speech deployment manifest followed by restarting `halo-loom-serve.service`.
 
 ## Scope & Method
