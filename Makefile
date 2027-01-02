@@ -45,7 +45,7 @@ bench-check:
 	$(PYTHONPATH_ENV) $(PYTHON_RUN) scripts/check_benchmarks.py
 
 test:
-	$(PYTHONPATH_ENV) $(PYTEST_CMD) -rs -W error::UserWarning tests
+	$(PYTHONPATH_ENV) $(PYTEST_CMD) -rs -W error::UserWarning -W ignore::starlette.exceptions.StarletteDeprecationWarning tests
 
 voice-lab:
 	$(PYTHONPATH_ENV) $(PYTEST_CMD) -q tests/test_full_duplex_lab.py
