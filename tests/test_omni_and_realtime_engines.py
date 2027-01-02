@@ -1725,9 +1725,17 @@ def test_utility_and_prefill_calls_omit_audio_extras_in_native_mode() -> None:
         await engine.generate_greeting_text(environment_context="Afternoon, sunny.")
         await engine.prefill_session_context(ctx=ctx, snapshot_jpeg=None)
         await engine._describe_snapshot_jpeg(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01")
+        # Force warmup_prefix_cache down the POST path too so we prove it omits audio extras.
+        warmup_cfg = cfg.model_copy(update={"inference_backend": "loom"})
+        orig_settings = engine.settings
+        engine.settings = warmup_cfg
+        try:
+            assert await engine.warmup_prefix_cache(system_prompt="You are a concierge.") is True
+        finally:
+            engine.settings = orig_settings
 
     asyncio.run(_run())
-    assert len(seen_bodies) == 4
+    assert len(seen_bodies) == 5
     for body in seen_bodies:
         assert body["stream"] is False
         assert "modalities" not in body
@@ -1779,6 +1787,7 @@ def test_native_edge_cases_greeting_fallback_cancel_dedup_hybrid_headers_and_age
 
     # 2. audio_decoder.finish() skipped on abort/cancel with dangling odd byte
     cancelled_after_first = False
+    cancel_flag = False
 
     def odd_abort_handler(request: httpx.Request) -> httpx.Response:
         nonlocal cancelled_after_first
@@ -1803,30 +1812,33 @@ def test_native_edge_cases_greeting_fallback_cancel_dedup_hybrid_headers_and_age
             ),
         )
 
-    calls = 0
-
-    def cancel_on_second() -> bool:
-        nonlocal calls
-        calls += 1
-        return calls >= 2
-
     abort_eng = LoomOmniEngine(
         settings=native_cfg,
         lock=lock,
         metrics=AgentMetrics(passive_mode=True),
         http_transport=httpx.MockTransport(odd_abort_handler),
     )
+    abort_pcm: list[bytes] = []
+
+    def _on_abort_pcm(chunk: bytes, _gen: int) -> None:
+        nonlocal cancel_flag
+        abort_pcm.append(chunk)
+        cancel_flag = True
+
     abort_res = asyncio.run(
         abort_eng.run_visitor_turn(
             ctx=LoomSessionContext(session_id="odd-cancel", door_state="closed"),
             pcm16_16k=b"\x00\x00" * 1600,
             generation_id=1,
-            is_cancelled=cancel_on_second,
-            on_tts_pcm24k=lambda _c, _g: None,
+            is_cancelled=lambda: cancel_flag,
+            on_tts_pcm24k=_on_abort_pcm,
             override_visitor_text="Hello",
         )
     )
+    assert cancelled_after_first is True
+    assert cancel_flag is True
     assert abort_res.cancelled is True
+    assert b"".join(abort_pcm) == b"\x01\x02"
 
     # 3. OmniTranscriptDeduplicator resets across 2 sequential turns
     turn_idx = 0
@@ -2101,7 +2113,146 @@ def test_native_edge_cases_greeting_fallback_cancel_dedup_hybrid_headers_and_age
     )
     assert s2_calls == 2
     assert len(s2_notifs) == 1
-    assert s2_tts == []
+    assert s2_tts == ["Goodbye."]
+
+    # 7. Step-1 <=28-char preamble + tool call + zero native audio -> Step 2 speaks once (no double speech)
+    pre_calls = 0
+    pre_tts: list[str] = []
+
+    def preamble_step2_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal pre_calls
+        if request.url.path == "/v1/chat/completions":
+            pre_calls += 1
+            if pre_calls == 1:
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/event-stream"},
+                    content=_sse_bytes(
+                        [
+                            {
+                                "choices": [
+                                    {
+                                        "delta": {
+                                            "content": "One moment.",
+                                            "tool_calls": [
+                                                {
+                                                    "index": 0,
+                                                    "id": "call_p",
+                                                    "function": {
+                                                        "name": "notify_occupants",
+                                                        "arguments": '{"purpose":"delivery"}',
+                                                    },
+                                                }
+                                            ],
+                                        }
+                                    }
+                                ]
+                            }
+                        ]
+                    ),
+                )
+            b64 = base64.b64encode(b"\x0a\x0b\x0c\x0d").decode()
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=_sse_bytes(
+                    [
+                        {
+                            "choices": [
+                                {
+                                    "delta": {
+                                        "content": "I have let them know.",
+                                        "audio": {"data": b64},
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                ),
+            )
+        if request.url.path == "/v1/audio/speech":
+            pre_tts.append(json.loads(request.content.decode("utf-8"))["input"])
+            return httpx.Response(200, content=b"\x01\x00" * 20)
+        raise AssertionError(f"Unexpected URL: {request.url}")
+
+    pre_eng = LoomOmniEngine(
+        settings=native_cfg,
+        lock=lock,
+        metrics=AgentMetrics(passive_mode=True),
+        http_transport=httpx.MockTransport(preamble_step2_handler),
+    )
+    pre_pcm: list[bytes] = []
+    pre_res = asyncio.run(
+        pre_eng.run_visitor_turn(
+            ctx=LoomSessionContext(session_id="pre-step2", door_state="closed"),
+            pcm16_16k=b"\x00\x00" * 1600,
+            generation_id=1,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda c, _g: pre_pcm.append(c),
+            override_visitor_text="Delivery here.",
+        )
+    )
+    assert pre_calls == 2
+    assert pre_tts == []
+    assert b"".join(pre_pcm) == b"\x0a\x0b\x0c\x0d"
+    assert pre_res.assistant_reply == "One moment. I have let them know."
+
+    # 8. run_agent_event with allow_tools=False + empty reply_text + hallucinated structured tool call
+    #    must NOT append synthetic tool messages or launch Step 2.
+    no_tool_calls = 0
+
+    def allow_tools_false_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal no_tool_calls
+        if request.url.path == "/v1/chat/completions":
+            no_tool_calls += 1
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=_sse_bytes(
+                    [
+                        {
+                            "choices": [
+                                {
+                                    "delta": {
+                                        "tool_calls": [
+                                            {
+                                                "index": 0,
+                                                "id": "call_bad",
+                                                "function": {
+                                                    "name": "notify_occupants",
+                                                    "arguments": "{}",
+                                                },
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                ),
+            )
+        raise AssertionError(f"Unexpected URL: {request.url}")
+
+    nt_eng = LoomOmniEngine(
+        settings=native_cfg,
+        lock=lock,
+        metrics=AgentMetrics(passive_mode=True),
+        http_transport=httpx.MockTransport(allow_tools_false_handler),
+    )
+    nt_ctx = LoomSessionContext(session_id="nt-no-step2", door_state="closed")
+    asyncio.run(
+        nt_eng.run_agent_event(
+            ctx=nt_ctx,
+            event_text="Status update.",
+            generation_id=1,
+            is_cancelled=lambda: False,
+            on_tts_pcm24k=lambda _c, _g: None,
+            allow_tools=False,
+        )
+    )
+    assert no_tool_calls == 1
+    assert all(m.get("role") != "tool" for m in nt_ctx.messages)
+    assert all(not m.get("tool_calls") for m in nt_ctx.messages)
 
 
 def test_native_audio_state_contextvar_isolation_and_reset_on_exception() -> None:

@@ -2042,18 +2042,16 @@ class LoomConversationEngine:
             and (not reply_text or needs_native_preamble_step2)
             and not is_cancelled()
         )
-        has_step1_tools = bool(tool_accum or inline_notif or inline_end)
         # In native audio mode, suppress trailing live TTS. Fall back to external TTS post-EOF
-        # when no native audio arrived, sanitized spoken text is non-empty, and either no tool
-        # calls occurred OR Step 2 will not execute (e.g. suppress_on_tool_call=True on a
-        # >28-char closing/notify reply), preventing silent turns.
+        # when no native audio arrived, sanitized spoken text is non-empty, and Step 2 will
+        # not execute (preventing silent turns on text-only OR tool-call turns that skip Step 2).
         step1_tts_clause = (
             reply_text
             if (
                 use_native_audio
                 and not step1_audio_state["received"]
                 and reply_text
-                and (not has_step1_tools or not will_run_step2)
+                and not will_run_step2
             )
             else (trailing if not use_native_audio else "")
         )
@@ -2254,21 +2252,9 @@ class LoomConversationEngine:
                 reply_text = (
                     f"{step1_preamble} {step2_reply}".strip() if step1_preamble else step2_reply
                 )
-                has_step2_tools = bool(
-                    step2_tools
-                    or s2_inline_notif
-                    or s2_inline_end
-                    or s2_trail_notif
-                    or s2_trail_end
-                )
                 step2_tts_clause = (
                     step2_reply
-                    if (
-                        use_native_audio
-                        and not step2_audio_state["received"]
-                        and not has_step2_tools
-                        and step2_reply
-                    )
+                    if (use_native_audio and not step2_audio_state["received"] and step2_reply)
                     else (step2_trailing if not use_native_audio else "")
                 )
                 if step2_tts_clause and not is_cancelled():
@@ -2668,19 +2654,20 @@ class LoomConversationEngine:
                     kv_attached_tokens=kv_attached_tokens,
                 )
 
-            structured_calls, _ = _build_structured_tool_calls(
-                tool_accum,
-                generation_id=generation_id,
+            structured_calls, _ = (
+                _build_structured_tool_calls(
+                    tool_accum,
+                    generation_id=generation_id,
+                )
+                if allow_tools
+                else ([], False)
             )
             ev_will_run_step2 = bool(
-                structured_calls
+                allow_tools
+                and structured_calls
                 and not reply_text
                 and not stay_silent_requested
                 and not is_cancelled()
-            )
-            ev_has_tools = bool(
-                allow_tools
-                and (tool_accum or inline_notif or trail_notif or inline_end or trail_end)
             )
             ev_spoken = self._sanitize_model_reply(reply_text).strip()
             ev_tts_clause = (
@@ -2689,7 +2676,7 @@ class LoomConversationEngine:
                     use_native_audio
                     and not ev_audio_state["received"]
                     and ev_spoken
-                    and (not ev_has_tools or not ev_will_run_step2)
+                    and not ev_will_run_step2
                 )
                 else (trailing if not use_native_audio else "")
             )
@@ -2815,24 +2802,10 @@ class LoomConversationEngine:
                         _maybe_fire_notification(notification)
                     end_requested = end_requested or s2_inline_end or s2_trail_end or s2_struct_end
                 reply_text = step2_reply
-                ev_s2_has_tools = bool(
-                    allow_tools
-                    and (
-                        step2_tools
-                        or s2_inline_notif
-                        or s2_trail_notif
-                        or s2_inline_end
-                        or s2_trail_end
-                    )
-                )
+                ev_s2_spoken = self._sanitize_model_reply(step2_reply).strip()
                 ev_s2_tts_clause = (
-                    self._sanitize_model_reply(step2_reply).strip()
-                    if (
-                        use_native_audio
-                        and not ev_step2_audio_state["received"]
-                        and not ev_s2_has_tools
-                        and step2_reply.strip()
-                    )
+                    ev_s2_spoken
+                    if (use_native_audio and not ev_step2_audio_state["received"] and ev_s2_spoken)
                     else (step2_trailing if not use_native_audio else "")
                 )
                 if ev_s2_tts_clause and not is_cancelled():
