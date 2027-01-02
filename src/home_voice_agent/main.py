@@ -76,10 +76,12 @@ def _extract_coupled_audio(payload: Any, model_id: str) -> dict[str, Any] | None
     if not isinstance(payload, dict):
         return None
     raw_ca: Any = None
+    saw_model_list = False
     for list_key in ("models", "data"):
         items = payload.get(list_key)
         if not isinstance(items, list):
             continue
+        saw_model_list = True
         matched: dict[str, Any] | None = None
         for entry in items:
             if not isinstance(entry, dict):
@@ -95,7 +97,7 @@ def _extract_coupled_audio(payload: Any, model_id: str) -> dict[str, Any] | None
         if matched is not None:
             raw_ca = matched
             break
-    if raw_ca is None:
+    if raw_ca is None and not saw_model_list:
         loom_meta = payload.get("loom")
         if isinstance(loom_meta, dict) and isinstance(loom_meta.get("coupled_audio"), dict):
             raw_ca = loom_meta["coupled_audio"]
@@ -151,7 +153,7 @@ def _sanitize_backend_readiness(verified: dict[str, Any]) -> dict[str, Any]:
             safe_ca["source"] = coupled_audio["source"]
         if isinstance(coupled_audio.get("voices"), list):
             safe_ca["voices"] = [
-                str(v) for v in coupled_audio["voices"] if isinstance(v, str) and v
+                _scrub_string(v) for v in coupled_audio["voices"] if isinstance(v, str) and v
             ]
         out["coupled_audio"] = safe_ca
     details = verified.get("details")
@@ -595,28 +597,28 @@ def create_app(
                             raise LoomProvenanceError(
                                 f"Loom omni model {cfg.loom_omni_model!r} missing from live catalog"
                             )
-                        # Probe coupled_audio on Thinker /v1/status first, falling back to /v1/models.
-                        try:
-                            status_resp = await client.get(f"{omni_base}/v1/status")
-                            if status_resp.status_code == 200:
-                                coupled_audio = _extract_coupled_audio(
-                                    status_resp.json(), cfg.loom_omni_model
-                                )
-                                if coupled_audio is not None:
-                                    coupled_audio["source"] = "status"
-                        except (httpx.HTTPError, ValueError):
-                            coupled_audio = None
-                        if coupled_audio is None:
-                            coupled_audio = _extract_coupled_audio(
-                                omni_catalog, cfg.loom_omni_model
-                            )
-                            if coupled_audio is not None:
-                                coupled_audio["source"] = "models"
                         if not cfg.loom_omni_audio_output_enabled:
                             speech_resp = await client.get(f"{speech_base}/v1/models")
                             speech_resp.raise_for_status()
                             fallback_speech_ready = True
                         else:
+                            # Probe coupled_audio on Thinker /v1/status first, falling back to /v1/models.
+                            try:
+                                status_resp = await client.get(f"{omni_base}/v1/status")
+                                if status_resp.status_code == 200:
+                                    coupled_audio = _extract_coupled_audio(
+                                        status_resp.json(), cfg.loom_omni_model
+                                    )
+                                    if coupled_audio is not None:
+                                        coupled_audio["source"] = "status"
+                            except (httpx.HTTPError, ValueError):
+                                coupled_audio = None
+                            if coupled_audio is None:
+                                coupled_audio = _extract_coupled_audio(
+                                    omni_catalog, cfg.loom_omni_model
+                                )
+                                if coupled_audio is not None:
+                                    coupled_audio["source"] = "models"
                             try:
                                 speech_resp = await client.get(f"{speech_base}/v1/models")
                                 speech_resp.raise_for_status()

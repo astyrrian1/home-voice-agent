@@ -19,6 +19,7 @@ defaults:
   loom_omni_model: "qwen3-omni-thinker"
   loom_omni_voice: "chelsie"
   loom_omni_tap_mode: "optional"
+  loom_omni_suppress_on_tool_call: true
   loom_omni_audio_output_enabled: true
   loom_audio_input_enabled: true
   loom_audio_trim_silence: true

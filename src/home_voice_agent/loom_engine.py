@@ -452,8 +452,12 @@ class LoomConversationEngine:
     def _encode_stt_multipart(self, pcm16_16k: bytes) -> tuple[bytes, str]:
         return _encode_pcm_multipart(self.stt_model_id, pcm16_16k)
 
-    def _extra_llm_body(self) -> dict[str, Any]:
+    def _text_only_llm_body(self) -> dict[str, Any]:
+        """Return text-only LLM body extras for non-streaming utility and prefill calls."""
         return {"chat_template_kwargs": {"enable_thinking": False}}
+
+    def _extra_llm_body(self) -> dict[str, Any]:
+        return self._text_only_llm_body()
 
     def _build_system_prompt(self, ctx: LoomSessionContext) -> str:
         return build_system_prompt(ctx, settings=self.settings)
@@ -638,7 +642,7 @@ class LoomConversationEngine:
                     "temperature": 0.0,
                     "max_completion_tokens": 0,
                     "stream": False,
-                    **self._extra_llm_body(),
+                    **self._text_only_llm_body(),
                 },
             )
             resp.raise_for_status()
@@ -712,7 +716,7 @@ class LoomConversationEngine:
                 "temperature": 0.4,
                 "max_completion_tokens": 80,
                 "stream": False,
-                **self._extra_llm_body(),
+                **self._text_only_llm_body(),
             },
         )
         resp.raise_for_status()
@@ -760,7 +764,7 @@ class LoomConversationEngine:
                 "temperature": 0.7,
                 "max_completion_tokens": 55,
                 "stream": False,
-                **self._extra_llm_body(),
+                **self._text_only_llm_body(),
             },
         )
         resp.raise_for_status()
@@ -1095,7 +1099,7 @@ class LoomConversationEngine:
                 "temperature": 0.0,
                 "max_completion_tokens": 36,
                 "stream": False,
-                **self._extra_llm_body(),
+                **self._text_only_llm_body(),
             },
         )
         resp.raise_for_status()
@@ -1161,7 +1165,7 @@ class LoomConversationEngine:
                 "temperature": 0.1,
                 "max_completion_tokens": 60,
                 "stream": False,
-                **self._extra_llm_body(),
+                **self._text_only_llm_body(),
             },
         )
         resp.raise_for_status()
@@ -2026,16 +2030,30 @@ class LoomConversationEngine:
             inline_notif=inline_notif,
             inline_end=inline_end,
         )
-        # In native audio mode, suppress trailing live TTS and trigger external TTS
-        # strictly post-EOF iff no native audio arrived, no tool calls occurred, and
-        # sanitized spoken text is non-empty.
+        needs_native_preamble_step2 = bool(
+            structured_calls
+            and not used_inline
+            and reply_text
+            and len(reply_text) <= 28
+            and not end_requested
+        )
+        will_run_step2 = bool(
+            structured_calls
+            and (not reply_text or needs_native_preamble_step2)
+            and not is_cancelled()
+        )
+        has_step1_tools = bool(tool_accum or inline_notif or inline_end)
+        # In native audio mode, suppress trailing live TTS. Fall back to external TTS post-EOF
+        # when no native audio arrived, sanitized spoken text is non-empty, and either no tool
+        # calls occurred OR Step 2 will not execute (e.g. suppress_on_tool_call=True on a
+        # >28-char closing/notify reply), preventing silent turns.
         step1_tts_clause = (
             reply_text
             if (
                 use_native_audio
                 and not step1_audio_state["received"]
-                and not structured_calls
                 and reply_text
+                and (not has_step1_tools or not will_run_step2)
             )
             else (trailing if not use_native_audio else "")
         )
@@ -2082,20 +2100,9 @@ class LoomConversationEngine:
         preserve_inline_kv = bool(used_inline and not pre_turn_checkpoint)
         if used_inline and not preserve_inline_kv:
             ctx.loom_checkpoint = pre_turn_checkpoint
-        needs_native_preamble_step2 = bool(
-            structured_calls
-            and not used_inline
-            and reply_text
-            and len(reply_text) <= 28
-            and not end_requested
-        )
         step1_preamble = reply_text if needs_native_preamble_step2 else ""
         step2_only_reply = ""
-        if (
-            structured_calls
-            and (not reply_text or needs_native_preamble_step2)
-            and not is_cancelled()
-        ):
+        if will_run_step2:
             pre_step2_messages = list(ctx.messages)
             pre_step2_ckpt = ctx.loom_checkpoint
             if preserve_inline_kv and raw_reply_text.strip():
@@ -2661,16 +2668,28 @@ class LoomConversationEngine:
                     kv_attached_tokens=kv_attached_tokens,
                 )
 
-            ev_has_tools = bool(
-                tool_accum or inline_notif or trail_notif or inline_end or trail_end
+            structured_calls, _ = _build_structured_tool_calls(
+                tool_accum,
+                generation_id=generation_id,
             )
+            ev_will_run_step2 = bool(
+                structured_calls
+                and not reply_text
+                and not stay_silent_requested
+                and not is_cancelled()
+            )
+            ev_has_tools = bool(
+                allow_tools
+                and (tool_accum or inline_notif or trail_notif or inline_end or trail_end)
+            )
+            ev_spoken = self._sanitize_model_reply(reply_text).strip()
             ev_tts_clause = (
-                self._sanitize_model_reply(reply_text).strip()
+                ev_spoken
                 if (
                     use_native_audio
                     and not ev_audio_state["received"]
-                    and not ev_has_tools
-                    and reply_text.strip()
+                    and ev_spoken
+                    and (not ev_has_tools or not ev_will_run_step2)
                 )
                 else (trailing if not use_native_audio else "")
             )
@@ -2705,16 +2724,7 @@ class LoomConversationEngine:
 
             # If the agent emitted structured end_session/notify_occupants without spoken words
             # (and did NOT request stay_silent), run step 2 so it speaks its contextual reply/goodbye.
-            structured_calls, _ = _build_structured_tool_calls(
-                tool_accum,
-                generation_id=generation_id,
-            )
-            if (
-                structured_calls
-                and not reply_text
-                and not stay_silent_requested
-                and not is_cancelled()
-            ):
+            if ev_will_run_step2:
                 pre_step2_messages = list(ctx.messages)
                 pre_step2_checkpoint = ctx.loom_checkpoint
                 ctx.messages.append(
@@ -2779,7 +2789,7 @@ class LoomConversationEngine:
                         first_audio_seconds=first_audio_sec or 0.0,
                         kv_attached_tokens=kv_attached_tokens,
                     )
-                step2_reply, _, s2_inline_end = extract_inline_tool_calls(
+                step2_reply, s2_inline_notif, s2_inline_end = extract_inline_tool_calls(
                     step2_raw, fallback_purpose=""
                 )
                 step2_reply, s2_reply_tone = extract_inline_tone_cue(
@@ -2787,7 +2797,7 @@ class LoomConversationEngine:
                 )
                 if s2_reply_tone and not tone_state["cue"]:
                     tone_state["cue"] = s2_reply_tone
-                step2_trailing, _, s2_trail_end = extract_inline_tool_calls(
+                step2_trailing, s2_trail_notif, s2_trail_end = extract_inline_tool_calls(
                     step2_clause_buf.strip(), fallback_purpose=""
                 )
                 step2_trailing, s2_trail_tone = extract_inline_tone_cue(
@@ -2795,10 +2805,26 @@ class LoomConversationEngine:
                 )
                 if s2_trail_tone and not tone_state["cue"]:
                     tone_state["cue"] = s2_trail_tone
-                _, s2_struct_end = parse_structured_tool_outcomes(step2_tools, fallback_purpose="")
-                end_requested = end_requested or s2_inline_end or s2_trail_end or s2_struct_end
+                s2_struct_notif, s2_struct_end = parse_structured_tool_outcomes(
+                    step2_tools, fallback_purpose=""
+                )
+                if allow_tools:
+                    extra_notif = s2_struct_notif or s2_inline_notif or s2_trail_notif
+                    if notification is None and extra_notif is not None:
+                        notification = extra_notif
+                        _maybe_fire_notification(notification)
+                    end_requested = end_requested or s2_inline_end or s2_trail_end or s2_struct_end
                 reply_text = step2_reply
-                ev_s2_has_tools = bool(step2_tools or s2_inline_end or s2_trail_end)
+                ev_s2_has_tools = bool(
+                    allow_tools
+                    and (
+                        step2_tools
+                        or s2_inline_notif
+                        or s2_trail_notif
+                        or s2_inline_end
+                        or s2_trail_end
+                    )
+                )
                 ev_s2_tts_clause = (
                     self._sanitize_model_reply(step2_reply).strip()
                     if (
@@ -2965,6 +2991,9 @@ class OpenAICompatEngine(LoomConversationEngine):
 
     def _encode_stt_multipart(self, pcm16_16k: bytes) -> tuple[bytes, str]:
         return _encode_wav_multipart(self.stt_model_id, pcm16_16k)
+
+    def _text_only_llm_body(self) -> dict[str, Any]:
+        return {}
 
     def _extra_llm_body(self) -> dict[str, Any]:
         return {}
