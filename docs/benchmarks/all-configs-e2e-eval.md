@@ -1,5 +1,15 @@
 # Controlled Apples-to-Apples Voice Config Benchmark & Evaluation (v2 — Strix Halo `gfx1151`)
 
+<!-- benchmark-meta
+benchmark_id: all-configs-e2e-eval-v2
+status: active-canonical
+generated_at: 2027-01-01T23:42:59Z
+hardware: AMD Strix Halo (gfx1151, 128 GB unified RAM)
+runtime_invariant: single-KFD loom-serve-unified (maximum_queue_count=1)
+raw_json: all-configs-e2e-eval.json
+harness: scripts/bench_all_voice_configs.py
+-->
+
 - **Generated:** `2027-01-01T23:42:59.974670+00:00` (`v2-controlled-exclusive`)
 - **Raw data:** [`all-configs-e2e-eval.json`](./all-configs-e2e-eval.json) (611 KB; merged from `v2_batchA..D.json` + `v2_telemetry.json`)
 - **Expanded 48-scenario eval:** See [`corpus-v2-eval.md`](./corpus-v2-eval.md) (generated in parallel across 4 voices, harsh outdoor SNR `0/-3 dB`, distant `-16 dB`, `8 kHz` intercom, privacy/prompt-injection traps, and 4 vision checks)

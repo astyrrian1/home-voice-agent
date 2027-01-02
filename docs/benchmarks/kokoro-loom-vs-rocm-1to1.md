@@ -1,5 +1,15 @@
 # Controlled 1:1 Benchmark: AMD HRX Loom vs. ROCm (`Kokoro-82M` + `Gemma-4-E4B-it` + `Granite-470M`)
 
+<!-- benchmark-meta
+benchmark_id: kokoro-loom-vs-rocm-1to1
+status: historical-study
+generated_at: 2026-12-30T18:01:06Z
+hardware: AMD Strix Halo (gfx1151, 124 GiB unified RAM)
+runtime_invariant: loom-serve PR A+B vs PyTorch ROCm + llama-server
+raw_json: kokoro-loom-vs-rocm-1to1.json
+harness: scripts/bench_kokoro_loom_vs_rocm_e2e.py
+-->
+
 **Platform:** AMD Ryzen AI Max+ 395 w/ Radeon 8060S Graphics (`gfx1151`, 124 GiB unified memory, Linux `7.3.4+rex-amd64`, `power_dpm_force_performance_level=auto`, `loom-serve` PR A+B binary, PyTorch ROCm `2.14.1+debian`, `llama-server 0.6.0` build `11429`)  
 **Reproducible Runner:** [`scripts/bench_kokoro_loom_vs_rocm_e2e.py`](../../scripts/bench_kokoro_loom_vs_rocm_e2e.py) + [`scripts/rocm_kokoro_granite_server.py`](../../scripts/rocm_kokoro_granite_server.py)  
 **Machine-Readable Receipt:** [`kokoro-loom-vs-rocm-1to1.json`](kokoro-loom-vs-rocm-1to1.json) (`2026-12-30T18:01:06Z`)

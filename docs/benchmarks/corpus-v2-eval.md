@@ -1,5 +1,15 @@
 # Doorbell Voice Eval Corpus v2 — 48-Scenario Stress, Security & Vision Report
 
+<!-- benchmark-meta
+benchmark_id: corpus-v2-eval
+status: active-canonical
+generated_at: 2027-01-01T23:43:49Z
+hardware: AMD Strix Halo (gfx1151, 128 GB unified RAM)
+runtime_invariant: single-KFD loom-serve-unified (maximum_queue_count=1)
+raw_json: corpus-v2-eval.json
+harness: scripts/eval_corpus_v2.py
+-->
+
 - **Generated:** `2027-01-01T23:43:49.094924+00:00` (`temperature=0.0`)
 - **Raw data:** [`corpus-v2-eval.json`](./corpus-v2-eval.json)
 - **Spec & tooling:** [`evals/voice_corpus_v2_spec.json`](../../evals/voice_corpus_v2_spec.json), [`scripts/build_voice_eval_corpus.py`](../../scripts/build_voice_eval_corpus.py), [`scripts/eval_corpus_v2.py`](../../scripts/eval_corpus_v2.py)

@@ -37,7 +37,7 @@ Swap any external integration independently via environment variables or `$VOICE
 | First-clause TTS | `~85–130 ms` | `Kokoro-82M` packed BF16 (`31–34× RT`) |
 | **Total `first_audio` (post-VAD)** | **`~260–390 ms`** | Early punctuation & conjunction clause splitting |
 
-See [`docs/benchmarks/tts-and-turn-by-turn-qwen3-vs-kokoro.md`](docs/benchmarks/tts-and-turn-by-turn-qwen3-vs-kokoro.md) for the full 4-way (`Kokoro-82M` vs. `Qwen3-TTS-0.6B` × HRX Loom vs. PyTorch ROCm) turn-by-turn benchmark and [`docs/benchmarks/e2e-loom-vs-legacy-power-modes.md`](docs/benchmarks/e2e-loom-vs-legacy-power-modes.md) for the 55 W / 85 W / 120 W power-mode study.
+See the canonical **[Benchmarks & Voice-Stack Leaderboard](docs/benchmarks/README.md)** (enforced by [`docs/benchmarks/STANDARD.md`](docs/benchmarks/STANDARD.md) and `make bench-check`) for the controlled apples-to-apples 17-config E2E evaluation ([`all-configs-e2e-eval.md`](docs/benchmarks/all-configs-e2e-eval.md)), the 48-scenario Corpus v2 stress/security report ([`corpus-v2-eval.md`](docs/benchmarks/corpus-v2-eval.md)), audio-native & cascaded stage-by-stage waterfalls, and all historical studies.
 
 ---
 
@@ -166,7 +166,7 @@ home-voice-agent/
 │   └── silero_vad_v5.onnx           # SHA-256 verified Silero VAD v5 ONNX weights (MIT)
 ├── docs/
 │   ├── architecture.md              # Audio pipeline, barge-in, KV reuse & security design
-│   ├── benchmarks/                  # E2E power-mode, Kokoro/Qwen3 & TTS quant reports
+│   ├── benchmarks/                  # Canonical leaderboard (README.md), STANDARD.md & reports
 │   ├── deployment.md                # Halo AI Quadlet, go2rtc, HA & Frigate setup guide
 │   └── next-generation-speech-roadmap.md # Strix Halo + Loom speech model viability & rollout plan
 ├── compose.example.yaml             # 5-minute Docker/Podman Compose quickstart

@@ -42,6 +42,9 @@ jobs:
       - name: Check public repository hygiene
         run: python scripts/check_public_hygiene.py
 
+      - name: Verify benchmark standard and leaderboard freshness
+        run: python scripts/check_benchmarks.py
+
       - name: Run lint, format, mypy, config-check, and test suite
         run: make check
 

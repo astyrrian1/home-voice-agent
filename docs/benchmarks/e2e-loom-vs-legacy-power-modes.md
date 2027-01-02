@@ -1,5 +1,15 @@
 # End-to-End Doorbell Voice-Concierge Benchmark: AMD HRX Loom vs. 1:1 Equalized ROCm Across Hardware Power Modes
 
+<!-- benchmark-meta
+benchmark_id: e2e-loom-vs-legacy-power-modes
+status: historical-study
+generated_at: 2026-12-29
+hardware: AMD Strix Halo (gfx1151, 124 GiB unified RAM)
+runtime_invariant: legacy split loom-serve vs ROCm baseline
+raw_json: e2e-loom-vs-legacy-power-modes.json
+harness: scripts/run_e2e_doorbell_bench.py
+-->
+
 **Platform:** AMD Ryzen AI Max+ 395 w/ Radeon 8060S Graphics (`gfx1151`, 124 GiB unified memory, ROCm `10.1.0-3`)  
 **Benchmark Runner:** [`scripts/run_e2e_doorbell_bench.py`](../../scripts/run_e2e_doorbell_bench.py)  
 **Machine-Readable Summary:** [`docs/benchmarks/e2e-loom-vs-legacy-power-modes.json`](e2e-loom-vs-legacy-power-modes.json)
